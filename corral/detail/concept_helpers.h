@@ -32,9 +32,20 @@ namespace corral::detail {
 
 struct Unspecified {};
 
+// Work around libc++ bug <https://github.com/llvm/llvm-project/issues/48959>,
+// which causes std::is_convertible_v<void, std::optional<int>> (or any other
+// optional type) to fail to compile, instead of just having that by false.
 template <class From, class To>
-concept convertible_to =
-        std::same_as<From, To> || std::convertible_to<From, To>;
+struct is_convertible : public std::is_convertible<From, To> {};
+
+template <class To> struct is_convertible<void, To> : std::false_type {};
+template <> struct is_convertible<void, void> : std::true_type {};
+
+template <class From, class To>
+constexpr bool is_convertible_v = is_convertible<From, To>::value;
+
+template <class From, class To>
+concept convertible_to = std::same_as<From, To> || is_convertible_v<From, To>;
 
 template <class From, class... To>
 concept convertible_to_any = (convertible_to<From, To> || ...);
