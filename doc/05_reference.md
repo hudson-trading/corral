@@ -673,6 +673,8 @@ thereof, satisfies a given condition.
   Note that the value stored in the `Value` object might have been further
   changed (and might not match the predicate anymore) before the resumed task
   had a chance to observe it.
+  If the predicate throws when tested against a later change, the exception
+  is raised in the awaiting task rather than in the code changing the value.
 
 * `Awaitable<T> auto Value<T>::untilEquals(T value)`
   : Suspends the caller until the stored value equals `value`,
@@ -684,6 +686,8 @@ thereof, satisfies a given condition.
   satisfies `pred(old, new)`. The awaitable's result is a pair of the
   old and new values that satisfied the predicate. Note that the value
   may have changed further before the task could be resumed.
+  As with `untilMatches()`, exceptions from the predicate are raised
+  in the awaiting task.
 
 * `Awaitable<std::pair<T, T>> auto Value<T>::untilChanged(T from, T to)`
   : Same as above, but waits for a transition from `from` to `to`.
