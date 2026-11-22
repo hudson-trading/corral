@@ -26,7 +26,6 @@
 #pragma once
 #include "defs.h"
 #include "detail/IntrusiveList.h"
-#include "detail/ScopeGuard.h"
 
 namespace corral {
 
@@ -265,12 +264,35 @@ class Value<T>::AwaiterBase
 
     const T& value() const noexcept { return cond_.value_; }
 
+    void rethrowIfFailed() {
+        if (exception_) {
+            detail::rethrow_exception(exception_);
+        }
+    }
+
   private:
     virtual bool matches(const T& from, const T& to) = 0;
+
+    // Tests the awaiter against a change. If that throws, captures
+    // the exception and reports a match, so the exception is rethrown
+    // when the waiting task resumes.
+    bool tryMatch(const T& from, const T& to) noexcept {
+#if __cpp_exceptions
+        try {
+#endif
+            return matches(from, to);
+#if __cpp_exceptions
+        } catch (...) {
+            exception_ = detail::current_exception();
+            return true;
+        }
+#endif
+    }
 
   private:
     Value<T>& cond_;
     Handle handle_;
+    CORRAL_NO_UNIQUE_ADDR detail::exception_ptr exception_;
     friend Value<T>;
 };
 
@@ -286,7 +308,10 @@ class Value<T>::UntilMatches : public AwaiterBase {
     }
 
     bool await_ready() const noexcept { return result_.has_value(); }
-    T await_resume() && { return std::move(*result_); }
+    T await_resume() && {
+        this->rethrowIfFailed();
+        return std::move(*result_);
+    }
 
   private:
     bool matches(const T& /*from*/, const T& to) override {
@@ -308,7 +333,7 @@ template <class T> template <class Fn> class Value<T>::Comparison {
       public:
         Awaiter(Value& cond, Fn fn) : AwaiterBase(cond), fn_(std::move(fn)) {}
         bool await_ready() const noexcept { return fn_(this->value()); }
-        void await_resume() {}
+        void await_resume() { this->rethrowIfFailed(); }
 
       private:
         bool matches(const T& /*from*/, const T& to) override {
@@ -346,7 +371,10 @@ class Value<T>::UntilChanged : public AwaiterBase {
       : AwaiterBase(cond), fn_(std::move(fn)) {}
 
     bool await_ready() const noexcept { return false; }
-    std::pair<T, T> await_resume() && { return std::move(*result_); }
+    std::pair<T, T> await_resume() && {
+        this->rethrowIfFailed();
+        return std::move(*result_);
+    }
 
   private:
     bool matches(const T& from, const T& to) override {
@@ -374,27 +402,21 @@ template <class T> T Value<T>::modify(std::invocable<T&> auto&& fn) {
     // every awaiter against this change (not against `value_`), and re-park
     // the ones that don't match, before resuming any of them; otherwise
     // awaiters not tested yet would miss the subsequent change.
-    auto pending = std::move(parked_);
-    auto it = pending.begin();
-    detail::ScopeGuard resume([&] {
-        // Awaiters before `it` have matched. Any others can only remain
-        // here if a predicate threw; they keep waiting for further changes.
-        while (it != pending.end()) {
-            (it++)->park();
-        }
-        while (!pending.empty()) {
-            auto& p = pending.front();
-            pending.pop_front();
-            p.handle_.resume();
-        }
-    });
-    while (it != pending.end()) {
-        auto& p = *it;
-        bool matched = p.matches(prev, value);
-        ++it;
-        if (!matched) {
+    auto parked = std::move(parked_);
+    detail::IntrusiveList<AwaiterBase> matched;
+    while (!parked.empty()) {
+        auto& p = parked.front();
+        parked.pop_front();
+        if (p.tryMatch(prev, value)) {
+            matched.push_back(p);
+        } else {
             p.park();
         }
+    }
+    while (!matched.empty()) {
+        auto& p = matched.front();
+        matched.pop_front();
+        p.handle_.resume();
     }
     return value;
 }

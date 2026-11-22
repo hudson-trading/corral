@@ -254,12 +254,50 @@ CORRAL_TEST_CASE("value-nested-set-from-callback") {
     CATCH_CHECK(t.now() == 1ms);
 }
 
+CORRAL_TEST_CASE("value-predicate-cancels-awaiter") {
+    // A predicate may cause other awaiters to be cancelled while the value
+    // is being modified, including ones that have not been tested yet.
+    Value<int> v{0};
+    Nursery* other = nullptr;
+    bool firstResumed = false, otherResumed = false;
+
+    co_await allOf(
+            [&]() -> Task<> {
+                co_await v.untilMatches([&](int x) {
+                    if (x == 1) {
+                        other->cancel();
+                    }
+                    return x == 1;
+                });
+                firstResumed = true;
+            },
+            [&]() -> Task<> {
+                CORRAL_WITH_NURSERY(n) {
+                    other = &n;
+                    n.start([&]() -> Task<> {
+                        co_await v.untilEquals(1);
+                        otherResumed = true;
+                    });
+                    co_return join;
+                };
+            },
+            [&]() -> Task<> {
+                co_await t.sleep(1ms);
+                v = 1;
+            });
+
+    CATCH_CHECK(firstResumed);
+    CATCH_CHECK(!otherResumed);
+}
+
 #if __cpp_exceptions
 CORRAL_TEST_CASE("value-throwing-predicate") {
-    // If a predicate throws, awaiters which have matched the change are
-    // still resumed, and no other awaiter stops waiting for further changes.
+    // An exception thrown by a predicate is raised in the task awaiting it,
+    // rather than from the modification of the value, and does not affect
+    // other awaiters.
     Value<int> v{0};
-    bool firstResumed = false, secondResumed = false, thirdResumed = false;
+    bool firstResumed = false, thrown = false, changeThrown = false;
+    bool thirdResumed = false;
 
     co_await anyOf(
             allOf(
@@ -268,14 +306,28 @@ CORRAL_TEST_CASE("value-throwing-predicate") {
                         firstResumed = true;
                     },
                     [&]() -> Task<> {
-                        auto throwing = [](int x) -> bool {
-                            if (x == 1) {
-                                throw std::runtime_error("test");
-                            }
-                            return x == 2;
-                        };
-                        co_await v.untilMatches(std::move(throwing));
-                        secondResumed = true;
+                        try {
+                            co_await v.untilMatches([](int x) -> bool {
+                                if (x == 1) {
+                                    throw std::runtime_error("test");
+                                }
+                                return false;
+                            });
+                        } catch (const std::runtime_error&) {
+                            thrown = true;
+                        }
+                    },
+                    [&]() -> Task<> {
+                        try {
+                            co_await v.untilChanged([](int, int to) -> bool {
+                                if (to == 1) {
+                                    throw std::runtime_error("test");
+                                }
+                                return false;
+                            });
+                        } catch (const std::runtime_error&) {
+                            changeThrown = true;
+                        }
                     },
                     [&]() -> Task<> {
                         co_await v.untilEquals(2);
@@ -283,15 +335,48 @@ CORRAL_TEST_CASE("value-throwing-predicate") {
                     },
                     [&]() -> Task<> {
                         co_await yield;
-                        CATCH_CHECK_THROWS(v = 1);
-                        co_await yield;
+                        // Resumes the awaiters synchronously; the exception
+                        // must not escape into the event loop.
+                        t.schedule(1ms, [&] { v = 1; });
+                        co_await t.sleep(2ms);
+                        CATCH_CHECK(v == 1);
                         v = 2;
                     }),
             t.sleep(5ms));
 
     CATCH_CHECK(firstResumed);
-    CATCH_CHECK(secondResumed);
+    CATCH_CHECK(thrown);
+    CATCH_CHECK(changeThrown);
     CATCH_CHECK(thirdResumed);
+}
+
+CORRAL_TEST_CASE("value-throwing-comparison") {
+    struct ThrowingInt {
+        int x;
+        bool operator==(const ThrowingInt& other) const {
+            if (x == 1) {
+                throw std::runtime_error("test");
+            }
+            return x == other.x;
+        }
+    };
+    Value<ThrowingInt> v{ThrowingInt{0}};
+    bool thrown = false;
+
+    co_await allOf(
+            [&]() -> Task<> {
+                try {
+                    co_await until(v == ThrowingInt{2});
+                } catch (const std::runtime_error&) {
+                    thrown = true;
+                }
+            },
+            [&]() -> Task<> {
+                co_await yield;
+                v = ThrowingInt{1};
+            });
+
+    CATCH_CHECK(thrown);
 }
 #endif
 
