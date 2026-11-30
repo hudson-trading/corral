@@ -37,6 +37,25 @@ using corral::detail::ScopeGuard;
 
 namespace {
 
+// Triggers a sibling event inside await_suspend() and completes cancellation
+// asynchronously, exercising reentrant await_cancel() during await_suspend().
+struct PublishThenSuspend {
+    Event* ready = nullptr;
+    TestEventLoop* loop = nullptr;
+
+    bool await_ready() const noexcept { return false; }
+
+    void await_suspend(Handle) { ready->trigger(); }
+
+    bool await_cancel(Handle h) noexcept {
+        loop->schedule(1ms, [h] { h.resume(); });
+        return false;
+    }
+
+    bool await_must_resume() const noexcept { return false; }
+    void await_resume() {}
+};
+
 CORRAL_TEST_CASE("anyof") {
     CATCH_SECTION("smoke") {
         auto [a, b, c] =
@@ -115,6 +134,16 @@ CORRAL_TEST_CASE("anyof") {
     CATCH_SECTION("immediate-lambda") {
         co_await anyOf(Ready{}, [&]() -> Task<> { co_await t.sleep(1ms); });
         CATCH_CHECK(t.now() == 0ms);
+    }
+
+    CATCH_SECTION("sync-publish-during-suspend") {
+        Event ready;
+        auto [a, b, c] = co_await anyOf(
+                ready, PublishThenSuspend{&ready, &t}, suspendForever);
+        CATCH_CHECK(a);
+        CATCH_CHECK(!b);
+        CATCH_CHECK(!c);
+        CATCH_CHECK(t.now() == 1ms);
     }
 
     CATCH_SECTION("take-lref") {
