@@ -401,7 +401,8 @@ struct Channel : public detail::channel::ReadHalf<T>,
 
     /// Deliver a range of objects to the channel. May push less than requested
     /// number of elements, but blocks if the channel was already full.
-    /// Returns the iterator to the first element that was not delivered.
+    /// Returns the iterator to the first element that was not delivered
+    /// (`begin` if the channel has been closed).
     template <detail::channel::input_iterator_to<T> It>
     [[nodiscard]] Awaitable<It> auto send(It begin, It end) {
         return writeHalf().send(std::move(begin), std::move(end));
@@ -409,7 +410,8 @@ struct Channel : public detail::channel::ReadHalf<T>,
 
     /// Deliver a range of objects to the channel. May push less than requested
     /// number of elements, but blocks if the channel was already full.
-    /// Returns the number of elements that were pushed.
+    /// Returns the number of elements that were pushed (0 if the channel
+    /// has been closed).
     template <detail::channel::input_range_of<T> R>
     [[nodiscard]] Awaitable<size_t> auto send(R&& r) {
         return writeHalf().send(std::forward<R>(r));
@@ -426,15 +428,16 @@ struct Channel : public detail::channel::ReadHalf<T>,
 
     /// Deliver a range of objects to the channel.
     /// Returns the iterator to the first element that was not delivered
-    /// (which may be `begin` if the channel was full, or `end`
-    /// if all elements were pushed).
+    /// (which may be `begin` if the channel was full or has been closed,
+    /// or `end` if all elements were pushed).
     template <detail::channel::input_iterator_to<T> It>
     It trySend(It begin, It end) {
         return writeHalf().trySend(std::move(begin), std::move(end));
     }
 
     /// Deliver a range of objects to the channel. Returns the number of
-    /// elements that were pushed (which may be 0 if the channel was full).
+    /// elements that were pushed (which may be 0 if the channel was full
+    /// or has been closed).
     template <detail::channel::input_range_of<T> R> size_t trySend(R&& r) {
         return writeHalf().trySend(std::forward<R>(r));
     }

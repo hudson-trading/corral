@@ -227,17 +227,77 @@ CORRAL_TEST_CASE("bounded-channel-close-woken-writers") {
         CATCH_CHECK(received == 2);
         channel.close();
 
-        // Readers already see the end of the stream...
-        CATCH_CHECK(!channel.tryReceive());
         co_return join;
     };
 
-    // ...so nothing may be written after that.
     CATCH_CHECK(sent == false);
     CATCH_CHECK(sentBulk == 0u);
     CATCH_CHECK(channel.empty());
     std::optional<int> item = co_await channel.receive();
     CATCH_CHECK(item == std::nullopt);
+}
+
+CORRAL_TEST_CASE("bounded-channel-close-while-draining") {
+    // A reader takes one item, then closes the channel and drains the rest.
+    // The receive() wakes the blocked writer, which must not enqueue its
+    // value once it resumes after close().
+    Channel<int> channel{2};
+    co_await channel.send(1);
+    co_await channel.send(2);
+
+    std::optional<bool> sent;
+    std::vector<int> received;
+    CORRAL_WITH_NURSERY(nursery) {
+        nursery.start([&]() -> Task<> { sent = co_await channel.send(3); });
+        co_await t.sleep(1ms); // let the writer block
+
+        std::optional<int> first = co_await channel.receive();
+        received.push_back(*first);
+        channel.close();
+        while (std::optional<int> item = co_await channel.receive()) {
+            received.push_back(*item);
+        }
+        co_return join;
+    };
+
+    CATCH_CHECK(sent == false);
+    CATCH_CHECK(received == std::vector<int>{1, 2});
+    CATCH_CHECK(channel.empty());
+}
+
+CORRAL_TEST_CASE("bounded-channel-close-woken-iterator-writers") {
+    // Same as above, for send(begin, end) with random-access and
+    // forward iterators.
+    Channel<int> channel{2};
+    co_await channel.send(1);
+    co_await channel.send(2);
+
+    std::vector<int> v{3, 4};
+    std::forward_list<int> fl{5, 6};
+    bool vDone = false, flDone = false;
+    CORRAL_WITH_NURSERY(nursery) {
+        nursery.start([&]() -> Task<> {
+            auto it = co_await channel.send(v.begin(), v.end());
+            CATCH_CHECK((it == v.begin()));
+            vDone = true;
+        });
+        nursery.start([&]() -> Task<> {
+            auto it = co_await channel.send(fl.begin(), fl.end());
+            CATCH_CHECK((it == fl.begin()));
+            flDone = true;
+        });
+        co_await t.sleep(1ms); // let both writers block
+
+        std::array<int, 2> buf{};
+        size_t received = co_await channel.receive(buf);
+        CATCH_CHECK(received == 2);
+        channel.close();
+        co_return join;
+    };
+
+    CATCH_CHECK(vDone);
+    CATCH_CHECK(flDone);
+    CATCH_CHECK(channel.empty());
 }
 
 
