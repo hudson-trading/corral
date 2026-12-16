@@ -146,15 +146,10 @@ class MuxHelper : public ProxyFrame {
             case State::NotStarted:
                 if (awaiter_.await_early_cancel()) {
                     setState(State::Cancelled);
-                    if (MuxT* m = mux()) {
-                        m->invoke({});
-                    } else {
-                        // If we don't have a mux yet, this is an early
-                        // cancel (before suspend()) and we'll delay
-                        // the invoke() call until either suspend() or
-                        // reportImmediateResult() (at most one of these
-                        // two will be called).
-                    }
+                    // Defer invoke() to suspend() or reportImmediateResult()
+                    // (at most one of these two will be called), even if we
+                    // are already bound (e.g. cancelled while a sibling is
+                    // still in await_suspend() or reportImmediateResult()).
                     return true;
                 }
                 setState(State::CancellationPending);
@@ -197,16 +192,15 @@ class MuxHelper : public ProxyFrame {
             setState(awaiter_.await_must_resume() ? State::Ready
                                                   : State::Cancelled);
         }
-        if (state() == State::Cancelled) {
-            // Already cancelled, just need to notify the mux (we weren't
-            // bound yet when the Cancelled state was entered).
-            mux()->invoke({});
-        } else if (state() == State::NotStarted && !awaiter_.await_ready()) {
+        if (state() == State::NotStarted && !awaiter_.await_ready()) {
             // Awaitable was not needed. await_ready() would not have
-            // returned true unless it was Skippable, which we assert here;
-            // cancel() will call mux()->invoke({}).
+            // returned true unless it was Skippable, which we assert here.
+            // cancel() only records the outcome; invoke() happens below.
             [[maybe_unused]] bool cancelled = cancel();
             CORRAL_ASSERT(cancelled);
+        }
+        if (state() == State::Cancelled) {
+            mux()->invoke({});
         } else {
             // Awaitable is ready; get its result. reportResult() will call
             // mux()->invoke().
