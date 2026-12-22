@@ -37,6 +37,13 @@ using corral::detail::ScopeGuard;
 
 namespace {
 
+auto resumeAfter1ms(TestEventLoop& t) {
+    return [&t](Handle h) {
+        t.schedule(1ms, [h] { h.resume(); });
+        return false;
+    };
+}
+
 CORRAL_TEST_CASE("anyof") {
     CATCH_SECTION("smoke") {
         auto [a, b, c] =
@@ -114,6 +121,55 @@ CORRAL_TEST_CASE("anyof") {
 
     CATCH_SECTION("immediate-lambda") {
         co_await anyOf(Ready{}, [&]() -> Task<> { co_await t.sleep(1ms); });
+        CATCH_CHECK(t.now() == 0ms);
+    }
+
+    // The second child completes the first one from within its own
+    // await_suspend(), while the combiner is still suspending its children,
+    // and then takes a while to cancel. The combiner must not resume
+    // the parent until that cancellation is confirmed.
+    CATCH_SECTION("sync-publish-during-suspend") {
+        Event ready;
+        auto [a, b, c] = co_await anyOf(ready,
+                                        MockAwaitable{}
+                                                .onSuspend([&](Handle) {
+                                                    ready.trigger();
+                                                    return noopHandle();
+                                                })
+                                                .onCancel(resumeAfter1ms(t)),
+                                        suspendForever);
+        CATCH_CHECK(a);
+        CATCH_CHECK(!b);
+        CATCH_CHECK(!c);
+        CATCH_CHECK(t.now() == 1ms);
+    }
+
+    // A child completing synchronously from within await_suspend()
+    // still gets its siblings cancelled right away.
+    CATCH_SECTION("ready-on-suspend") {
+        auto [a, b] =
+                co_await anyOf(MockAwaitable{}.readyOnSuspend(), t.sleep(5ms));
+        CATCH_CHECK(a);
+        CATCH_CHECK(!b);
+        CATCH_CHECK(t.now() == 0ms);
+    }
+
+    // Every child completes synchronously from within await_suspend(),
+    // so the combiner is done by the time its own await_suspend() returns.
+    CATCH_SECTION("ready-on-suspend-all") {
+        auto [a, b] = co_await anyOf(MockAwaitable{}.readyOnSuspend(),
+                                     MockAwaitable{}.readyOnSuspend());
+        CATCH_CHECK(a);
+        CATCH_CHECK(t.now() == 0ms);
+    }
+
+    // Same, but the synchronously completing child is a nested combiner.
+    CATCH_SECTION("ready-on-suspend-nested") {
+        auto [inner, outer] = co_await anyOf(
+                anyOf(MockAwaitable{}.readyOnSuspend(), t.sleep(5ms)),
+                t.sleep(5ms));
+        CATCH_CHECK(inner);
+        CATCH_CHECK(!outer);
         CATCH_CHECK(t.now() == 0ms);
     }
 
@@ -222,7 +278,22 @@ CORRAL_TEST_CASE("allof") {
                 }));
         CATCH_CHECK(cancelled);
     }
+
+    // A child failing from within await_suspend() while the combiner is
+    // still suspending its children; the first child takes a while to cancel.
+    CATCH_SECTION("throws-during-suspend") {
+        CATCH_CHECK_THROWS(
+                co_await allOf(MockAwaitable{}.onCancel(resumeAfter1ms(t)),
+                               ThrowingAwaitable{}, suspendForever));
+        CATCH_CHECK(t.now() == 1ms);
+    }
 #endif
+
+    CATCH_SECTION("ready-on-suspend-all") {
+        co_await allOf(MockAwaitable{}.readyOnSuspend(),
+                       MockAwaitable{}.readyOnSuspend());
+        CATCH_CHECK(t.now() == 0ms);
+    }
 }
 
 CORRAL_TEST_CASE("anyof-allof-mix") {
@@ -300,6 +371,22 @@ CORRAL_TEST_CASE("mux-range") {
                        std::views::transform([&](int x) { return task(x); }));
     }
 #endif
+
+    // Range version of anyof/sync-publish-during-suspend: the second child
+    // completes synchronously from within its await_suspend(), while the
+    // first one takes a while to cancel.
+    CATCH_SECTION("anyof-ready-on-suspend") {
+        std::vector<MockAwaitable> sv;
+        sv.push_back(MockAwaitable{}.onCancel(resumeAfter1ms(t)));
+        sv.push_back(MockAwaitable{}.readyOnSuspend());
+        sv.push_back(MockAwaitable{});
+        auto ret = co_await anyOf(sv);
+        CATCH_CHECK(ret.size() == 3);
+        CATCH_CHECK(!ret[0]);
+        CATCH_CHECK(ret[1]);
+        CATCH_CHECK(!ret[2]);
+        CATCH_CHECK(t.now() == 1ms);
+    }
 }
 
 CORRAL_TEST_CASE("mux-cancel") {
@@ -333,6 +420,28 @@ CORRAL_TEST_CASE("mux-cancel-done") {
         co_await t.sleep(1ms);
         co_return cancel;
     };
+}
+
+// Cancelling a combiner some of whose children have already completed
+// is not a synchronous cancellation of the combiner: the parent still gets
+// resumed to collect the results (allOf() would then propagate cancellation,
+// since it cannot construct its tuple; mostOf() continues normally).
+CORRAL_TEST_CASE("mux-cancel-done-results") {
+    auto noop = []() -> Task<> { co_return; };
+    bool resumed = false;
+    CORRAL_WITH_NURSERY(n) {
+        n.start([&]() -> Task<> {
+            auto [a, b, c] =
+                    co_await mostOf(SuspendForever{}, SuspendForever{}, noop());
+            resumed = true;
+            CATCH_CHECK(!a);
+            CATCH_CHECK(!b);
+            CATCH_CHECK(c);
+        });
+        co_await t.sleep(1ms);
+        co_return cancel;
+    };
+    CATCH_CHECK(resumed);
 }
 
 } // namespace

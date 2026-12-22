@@ -25,6 +25,7 @@
 
 #pragma once
 
+#include <functional>
 #include <string>
 
 #define CORRAL_TEST_CASE_IMPL(EventLoopType, eventLoopArg, ...)                \
@@ -104,6 +105,54 @@ struct ThrowingAwaitable {
     void await_resume() noexcept {}
 };
 #endif
+
+
+/// An awaitable with configurable behavior.
+/// Unless overridden, not immediately-ready, suspends forever, and confirms
+/// cancellation immediately (but not Abortable, nor Skippable).
+class MockAwaitable {
+    Handle parent_;
+    bool awaitReady_ = false;
+    bool mustResume_ = false;
+    std::function<Handle(Handle)> suspendFn_ = [](Handle) {
+        return noopHandle();
+    };
+    std::function<bool(Handle)> cancelFn_ = [](Handle) { return true; };
+
+  public:
+    MockAwaitable ready() && {
+        awaitReady_ = true;
+        return std::move(*this);
+    }
+    MockAwaitable readyOnSuspend() && {
+        return std::move(*this).onSuspend([](Handle h) { return h; });
+    }
+
+    MockAwaitable onSuspend(std::function<Handle(Handle)> fn) && {
+        suspendFn_ = std::move(fn);
+        return std::move(*this);
+    }
+    MockAwaitable onCancel(std::function<bool(Handle)> fn) && {
+        cancelFn_ = std::move(fn);
+        return std::move(*this);
+    }
+    MockAwaitable mustResume() && {
+        mustResume_ = true;
+        return std::move(*this);
+    }
+
+    void complete() { parent_.resume(); }
+
+
+    bool await_ready() const noexcept { return awaitReady_; }
+    Handle await_suspend(Handle h) {
+        parent_ = h;
+        return suspendFn_(h);
+    }
+    bool await_cancel(Handle h) noexcept { return cancelFn_(h); }
+    bool await_must_resume() const noexcept { return mustResume_; }
+    void await_resume() noexcept {}
+};
 
 
 /// An object which tracks its lifetime and can catch use-after-frees.

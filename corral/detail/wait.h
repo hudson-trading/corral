@@ -410,14 +410,13 @@ template <class Policy, class Self> class MuxBase {
     }
 
     auto await_cancel(Handle h) noexcept {
-        bool allNowCancelled = [&] {
-            // Avoid resuming our parent while we cancel things; we might
-            // want to return true instead.
-            Handle origParent = std::exchange(parent_, std::noop_coroutine());
-            auto guard =
-                    ScopeGuard([this, origParent] { parent_ = origParent; });
-            return self().internalCancel();
-        }();
+        auto g = reentryGuard();
+        bool allNowCancelled = false;
+        if (!(count_ & CancelRequested)) {
+            count_ += CancelRequested;
+            allNowCancelled = self().internalCancel();
+        }
+        bool muxDone [[maybe_unused]] = std::move(g).checkIfMuxDone();
 
         // For muxes that are ready when one awaitable is ready (AnyOf/OneOf):
         // If all the Awaitables are Abortable, then the completion of the
@@ -427,16 +426,12 @@ template <class Policy, class Self> class MuxBase {
         // This is not true for AllOf/MostOf, because some of the children
         // might have already completed before the cancellation occurs.
         if constexpr (Self::muxIsAbortable()) {
-            CORRAL_ASSERT(allNowCancelled);
+            CORRAL_ASSERT(allNowCancelled && muxDone);
             return std::true_type{};
         } else {
             if (allNowCancelled) {
                 return true;
-            }
-            if (count_ == self().size()) {
-                // We synchronously cancelled the remaining children, but
-                // some had already completed so this doesn't count as
-                // a sync-cancel of the overall mux.
+            } else if (muxDone) {
                 h.resume();
             }
             return false;
@@ -449,41 +444,84 @@ template <class Policy, class Self> class MuxBase {
     Self& self() { return *static_cast<Self*>(this); }
     const Self& self() const { return *static_cast<const Self*>(this); }
 
-    bool doSuspend(Handle h) {
-        if (self().size() == 0) {
-            return false;
-        }
+    auto reentryGuard() { return ReentryGuard{self()}; }
+
+    void doSuspend(Handle h) {
         CORRAL_TRACE("   ...on Mux<%lu/%lu> %p", self().minReady(),
                      self().size(), this);
         parent_ = h;
-        return true;
     }
 
     bool hasError() const noexcept { return Policy::hasError(error_); }
     decltype(auto) wrapError() { return Policy::wrapError(std::move(error_)); }
 
   private:
-    void invoke(typename Policy::ErrorType err) {
-        long i = ++count_;
-        bool fail = Policy::hasError(err);
-        bool firstFail = (fail && !Policy::hasError(error_));
-        if (firstFail) {
-            error_ = std::move(err);
+    class [[nodiscard]] ReentryGuard : Noncopyable {
+        Self* m;
+
+      public:
+        explicit ReentryGuard(Self& mux) : m(&mux) {
+            // Reduce count_ enough that it will be impossible for it to reach
+            // minReady() until checkIfMuxDone() is invoked. Note that
+            // if multiple ReentryGuards are nested, all of them perform this
+            // reduction, so only the outermost can observe a positive count_.
+            m->count_ -= m->size() << Shift;
         }
-        CORRAL_TRACE("Mux<%lu/%lu> %p invocation %lu%s", self().minReady(),
-                     self().size(), this, i, (fail ? " with exception" : ""));
-        if (i == self().size()) {
-            parent_.resume();
-        } else if (firstFail || i == self().minReady()) {
-            --count_;
-            self().internalCancel();
-            if (++count_ == self().size()) {
-                parent_.resume();
+
+        // Consume the guard (so the destructor does nothing) and return true
+        // if the mux's parent should be resumed, for use in await_suspend()
+        // and await_cancel().
+        bool checkIfMuxDone() && {
+            long shiftedSize = m->size() << Shift;
+
+            m->count_ += shiftedSize;
+            if (!(m->count_ & CancelRequested) && m->count_ != shiftedSize &&
+                (m->count_ >= (m->minReady() << Shift) ||
+                 (m->count_ >= (1 << Shift) && m->hasError()))) {
+                // Enough children have finished that we can cancel the rest,
+                // and some are still running so we should deliver the cancel.
+                m->count_ += CancelRequested;
+
+                m->count_ -= shiftedSize;
+                m->internalCancel();
+                m->count_ += shiftedSize;
+            }
+            bool ret = m->count_ >= shiftedSize;
+            m = nullptr;
+            return ret;
+        }
+
+        // If the guard wasn't already consumed by a call to checkIfMuxDone(),
+        // then resume the mux's parent if all children are done and this was
+        // the outermost active ReentryGuard.
+        ~ReentryGuard() {
+            if (m) {
+                Self* mux = m;
+                if (std::move(*this).checkIfMuxDone()) {
+                    std::exchange(mux->parent_, std::noop_coroutine()).resume();
+                }
             }
         }
+    };
+
+
+    void invoke(typename Policy::ErrorType err) {
+        auto _ = reentryGuard();
+        bool fail = Policy::hasError(err);
+        if (fail && !Policy::hasError(error_)) {
+            error_ = std::move(err);
+        }
+        count_ += (1 << Shift);
+        CORRAL_TRACE("Mux<%lu/%lu> %p invocation %lu%s", self().minReady(),
+                     self().size(), this, (count_ >> Shift) % self().size(),
+                     (fail ? " with exception" : ""));
     }
 
   private:
+    static constexpr const int Shift = 1;
+    static constexpr const long CancelRequested = 1;
+
+    // (number of children finished) << Shift | (optional CancelRequested flag)
     long count_ = 0;
     Handle parent_;
     typename Policy::ErrorType error_{};
@@ -533,13 +571,14 @@ class MuxTuple : public MuxBase<Policy, Self> {
     }
 
     bool await_suspend(Handle h) {
-        bool ret = this->doSuspend(h);
+        auto g = this->reentryGuard();
+        this->doSuspend(h);
         auto impl = [this](auto&... children) {
             (children.bind(*static_cast<Self*>(this)), ...);
             (children.suspend(), ...);
         };
         std::apply(impl, children_);
-        return ret;
+        return !std::move(g).checkIfMuxDone();
     }
 
     auto await_resume() && {
@@ -800,7 +839,7 @@ class MuxRange : public MuxBase<Policy, Self> {
         return Skippable<AwaiterType<Awaitable>>;
     }
 
-    long size() const { return count_; }
+    long size() const { return size_; }
 
     explicit MuxRange(Range&& range) {
         children_ = reinterpret_cast<Child*>(operator new(
@@ -825,11 +864,11 @@ class MuxRange : public MuxBase<Policy, Self> {
         }
 #endif
 
-        count_ = p - children_;
+        size_ = p - children_;
     }
 
     ~MuxRange() {
-        for (Child* p = children_ + count_; p != children_;) {
+        for (Child* p = children_ + size_; p != children_;) {
             (--p)->~Child();
         }
         operator delete(children_, std::align_val_t{alignof(Child)});
@@ -845,7 +884,7 @@ class MuxRange : public MuxBase<Policy, Self> {
     }
 
     bool await_ready() const noexcept {
-        if (count_ == 0) {
+        if (size_ == 0) {
             return true;
         }
         long nReady = 0;
@@ -861,14 +900,15 @@ class MuxRange : public MuxBase<Policy, Self> {
     }
 
     bool await_suspend(Handle h) {
-        bool ret = this->doSuspend(h);
+        auto g = this->reentryGuard();
+        this->doSuspend(h);
         for (auto& child : children()) {
             child.helper.bind(*this);
         }
         for (auto& child : children()) {
             child.helper.suspend();
         }
-        return ret;
+        return !std::move(g).checkIfMuxDone();
     }
 
     auto await_resume() && {
@@ -877,7 +917,7 @@ class MuxRange : public MuxBase<Policy, Self> {
         using Ret = decltype(Policy::wrapValue(std::move(ret)));
 
         if (!this->hasError()) {
-            ret.reserve(count_);
+            ret.reserve(size_);
             for (auto& child : children()) {
                 ret.emplace_back(std::move(child.helper).asOptional());
             }
@@ -916,13 +956,13 @@ class MuxRange : public MuxBase<Policy, Self> {
     static constexpr bool doneOnFirstReady = false;
 
   protected:
-    std::span<Child> children() { return std::span(children_, count_); }
+    std::span<Child> children() { return std::span(children_, size_); }
     std::span<const Child> children() const {
-        return std::span(children_, count_);
+        return std::span(children_, size_);
     }
 
     void handleResumeWithoutSuspend() {
-        if (count_ != 0 && !children_[0].helper.isBound()) {
+        if (size_ != 0 && !children_[0].helper.isBound()) {
             // We skipped await_suspend because all children were
             // ready or sync-cancellable. (All of the MuxHelpers have
             // bind() called at the same time; we check the first one
@@ -937,7 +977,7 @@ class MuxRange : public MuxBase<Policy, Self> {
             // collect the result of whichever child is ready.
 
             Child* readyChild = children_;
-            Child* end = children_ + count_;
+            Child* end = children_ + size_;
             while (readyChild != end && !readyChild->helper.ready()) {
                 ++readyChild;
             }
@@ -963,7 +1003,7 @@ class MuxRange : public MuxBase<Policy, Self> {
 
   private:
     Child* children_;
-    long count_;
+    long size_;
 };
 
 template <class Policy, class Range>
