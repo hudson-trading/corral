@@ -56,6 +56,12 @@ CORRAL_TEST_CASE("event") {
     co_await allOf(task, trigger);
 }
 
+CORRAL_TEST_CASE("event-destroyed-by-awaiter-it-woke") {
+    Event evt;
+    t.schedule(1ms, [&] { evt.trigger(); });
+    co_await evt;
+}
+
 CORRAL_TEST_CASE("parking-lot") {
     ParkingLot pl;
     size_t running = 0;
