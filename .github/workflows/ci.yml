@@ -20,6 +20,7 @@ jobs:
           - gcc-standalone-asio
           - clang-15
           - clang-16
+          - clang-18-sanitizers
           - gcc-arm32
           - gcc-arm32-thumb
           - gcc-aarch64
@@ -62,6 +63,13 @@ jobs:
             deps: clang-16 libssl-dev qt6-base-dev
             cc: clang-16
             cxx: clang++-16
+
+          # Unoptimized build with ASan and UBSan -- see #44
+          - variant: clang-18-sanitizers
+            deps: clang-18 libclang-rt-18-dev libssl-dev qt6-base-dev
+            cc: clang-18
+            cxx: clang++-18
+            cxxflags: -O0 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 
           - variant: gcc-arm32
             deps: g++-12-arm-linux-gnueabihf qemu-user-static

@@ -46,8 +46,25 @@ class TryBlockBase : public TaskParent<void> {
 
 struct Ellipsis {};
 
+#if defined(__clang__) && __clang_major__ < 19
+// See TryBlock::continuation() below for details.
+#define CORRAL_DEFER_TASK_DESTRUCTION 1
+
+// ProxyFrame is noncopyable, but TryBlock needs to stay movable.
+struct MaybeTryBlockTrampoline : ProxyFrame {
+    MaybeTryBlockTrampoline() = default;
+    MaybeTryBlockTrampoline(MaybeTryBlockTrampoline&&) noexcept
+      : ProxyFrame() {}
+};
+#else
+struct MaybeTryBlockTrampoline {};
+#endif
+
+
 template <class Try, class Finally, class... Catch>
-class TryBlock final : public TryBlockBase, public YieldsLikeAwaitTag {
+class TryBlock final : public TryBlockBase,
+                       private MaybeTryBlockTrampoline,
+                       public YieldsLikeAwaitTag {
     enum class Stage { TRY, CATCH, FINALLY };
 
   public:
@@ -154,13 +171,28 @@ class TryBlock final : public TryBlockBase, public YieldsLikeAwaitTag {
     }
 
     Handle continuation(BasePromise* p) noexcept override {
-        CORRAL_TRACE("Try-block %p (stage %s, pr %p) %s, %s.", this,
-                     stageName(stage_), p,
+        CORRAL_ASSERT(p == task_.get());
+#ifdef CORRAL_DEFER_TASK_DESTRUCTION
+        // clang 18 and earlier may hit a use-after-free when destroying a task
+        // from within its own await_suspend(), so we construct a trampoline,
+        // return it through symmetric transfer, and *then* proceed with
+        // destruction of the task and advance to the next stage.
+        this->resumeFn = +[](CoroutineFrame* frame) {
+            auto self = static_cast<TryBlock*>(frame);
+            self->proceed().resume();
+        };
+        return this->toHandle();
+#else
+        return proceed();
+#endif
+    }
+
+    Handle proceed() noexcept {
+        CORRAL_TRACE("Try-block %p (stage %s) %s, %s.", this, stageName(stage_),
                      exception_ ? "raised an exception" : "exited normally",
                      stage_ != Stage::FINALLY ? "continuing with.."
                                               : "resuming parent");
 
-        CORRAL_ASSERT(p == task_.get());
         task_.reset();
 
         if (stage_ == Stage::TRY) {

@@ -804,6 +804,51 @@ CORRAL_TEST_CASE("seq-cancellation") {
     }
 }
 
+// The task which triggers the cancellation of its own anyOf() sibling gets
+// cancelled at its next suspension point: the cancellation is propagated to
+// its parent from within await_suspend(), and the parent (here, the second
+// stage of a Sequence, or a try-block) is the one destroying the task frame.
+// Destroying the frame before await_suspend() has returned is allowed by the
+// standard, but clang 18 and earlier (at -O0 with UBSan null/alignment
+// checks, which make it spill the handle returned by await_suspend() into
+// the frame; the loop is essential for that) write to the frame after
+// await_suspend() returns. So the frame must only be destroyed once the
+// parent has been resumed through symmetric transfer, never from inside
+// the task's await_suspend().
+CORRAL_TEST_CASE("cancel-from-within-await-suspend") {
+    ParkingLot done;
+    int passes = 0;
+    auto twice = [&]() -> Task<> {
+        for (int pass = 0; pass < 2; ++pass) {
+            ++passes;
+            co_await yield;
+            if (pass == 0) {
+                done.unparkAll();
+            }
+        }
+        CATCH_CHECK(!"should not reach here");
+    };
+
+    CATCH_SECTION("then") {
+        auto [a, b] = co_await anyOf(done.park(),
+                                     noop() | then([&] { return twice(); }));
+        CATCH_CHECK(a);
+        CATCH_CHECK(!b);
+    }
+
+    CATCH_SECTION("try") {
+        auto [a, b] = co_await anyOf(
+                done.park(),
+                try_([&] { return twice(); }).finally([]() -> Task<> {
+                    co_return;
+                }));
+        CATCH_CHECK(a);
+        CATCH_CHECK(!b);
+    }
+
+    CATCH_CHECK(passes == 2);
+}
+
 CORRAL_TEST_CASE("seq-noncancellable") {
     CATCH_SECTION("first") {
         auto [r, _] = co_await anyOf(t.sleep(2ms, uninterruptible) |

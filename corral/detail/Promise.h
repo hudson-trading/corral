@@ -177,7 +177,7 @@ class BasePromise : private TaskFrame, public IntrusiveListItem<BasePromise> {
             // awaitee
             onResume<&BasePromise::doResumeAfterCancel>();
             if (awaiter_.cancel(proxyHandle())) {
-                propagateCancel();
+                propagateCancel().resume();
             }
         }
     }
@@ -287,18 +287,21 @@ class BasePromise : private TaskFrame, public IntrusiveListItem<BasePromise> {
             cancelState_ = CancelState::Requested;
             doResume();
         } else {
-            propagateCancel();
+            propagateCancel().resume();
         }
     }
 
     /// Actually propagate a cancellation; called if await_cancel()
     /// returns true or if we're resumed after cancelling our awaitee
     /// and its await_must_resume() returns false.
-    void propagateCancel() {
+    ///
+    /// Returns a Handle which is to be resume()d
+    /// or passed through symmetric transfer.
+    [[nodiscard]] Handle propagateCancel() {
         CORRAL_TRACE("pr %p cancelled", this);
         BaseTaskParent* parent = std::exchange(parent_, nullptr);
         parent->cancelled();
-        parent->continuation(this).resume();
+        return parent->continuation(this);
     }
 
     /// Hooks onto Aw::await_suspend() and keeps track of the awaiter
@@ -317,8 +320,7 @@ class BasePromise : private TaskFrame, public IntrusiveListItem<BasePromise> {
         if (cancelRequested) {
             if (awaitEarlyCancel(awaiter)) {
                 CORRAL_TRACE("    ... early-cancelled awaiter (skipped)");
-                propagateCancel();
-                return std::noop_coroutine();
+                return propagateCancel();
             }
             onResume<&BasePromise::doResumeAfterCancel>();
             if (awaiter.await_ready()) {
