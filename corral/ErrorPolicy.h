@@ -108,7 +108,7 @@ concept ApplicableErrorPolicy = requires {
     /// NB: the function must take an explicit template parameter,
     /// matching the type of its argument (this is necessary for telling
     /// between values and rvalue references for policies not wrapping
-    /// them into any new objecs). An attempt to declare
+    /// them into any new objects). An attempt to declare
     ///    template<class T, class E> T unwrapValue(std::expected<T, E> ex)
     /// will result in a compilation error.
     ///

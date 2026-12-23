@@ -45,7 +45,7 @@ namespace corral {
 /// *just now happen*, rather than *have happened yet* -- see
 /// ParkingLot instead.
 ///
-/// The awaitable (obtained through get() or operator co_await) is impicitly
+/// The awaitable (obtained through get() or operator co_await) is implicitly
 /// convertible to a boolean flag representing whether the event has happened
 /// yet. This makes it easy for a class to expose something that is both
 /// a flag and an awaitable:

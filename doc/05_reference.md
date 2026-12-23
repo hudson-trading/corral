@@ -421,7 +421,7 @@ in order to teach corral how to interact with it.
 * `auto then(auto callable)`
   : Allows chaining multiple awaitables into one in a monadic fashion,
   without having to allocate a frame on the heap for a glue coroutine.
-  The resulting value of `then()` can be attached to an awaitable through `opreator|()`
+  The resulting value of `then()` can be attached to an awaitable through `operator|()`
   (like `sem.lock() | then([](auto& lk) { return sleepFor(io, 3s); })`)
   to form an awaitable which would first run the first child awaitable,
   and upon its completion call `callable` (passing it the result of the awaitable)
@@ -599,7 +599,7 @@ types are also supported.
   after the decision to cancel it has already been made, they will
   cause an assertion failure since there is no way to construct a
   return value for them to use. Use `asOptional()` to guard against
-  this possiblity.
+  this possibility.
 
 * `Awaitable auto Shared<T>::asOptional()`
   : Same as above, except that if the decision to cancel the shared
@@ -641,7 +641,7 @@ class Value {
 
     Comparison operator==(auto&&);
     bool operator==(auto&&) const;
-    // ...ditto for other comparisions...
+    // ...ditto for other comparisons...
 
     auto operator<=>(auto&&) const;
 };
@@ -650,7 +650,7 @@ template<class T>
 class Value<T>::Comparison {
   public:
     operator bool() const;
-    friend Awaitable auto until(Comparision&&);
+    friend Awaitable auto until(Comparison&&);
 };
 ```
 
@@ -699,7 +699,7 @@ thereof, satisfies a given condition.
 * `T::operator++()` _etc_
   : Proxies the operator to the underlying value, triggering any awaiters as appropriate.
 
-* `Comparision operator==(auto&& rhs)` _etc_
+* `Comparison operator==(auto&& rhs)` _etc_
   : Returns a proxy object which is convertible to bool (`bool b = (v == 42)`)
   or can be turned into an awaitable through `until()` friend function (`co_await until(v == 42)`).
 
@@ -796,7 +796,7 @@ one reader and one writer for the channel.
 
 * `Channel<T>::Channel(size_t maxSize)`
   : Constructs a bounded channel, capable of holding up to `maxSize` objects
-  not yet receieved. An attempt to send further objects will block the calling
+  not yet received. An attempt to send further objects will block the calling
   task until some objects are retrieved from the channel.
   Zero-sized channels are disallowed; even if a reader is always available,
   every object must still go through the buffer, so a channel with `maxSize == 0`

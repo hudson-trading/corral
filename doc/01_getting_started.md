@@ -347,7 +347,7 @@ CORRAL_WITH_NURSERY(n) {
 ```
 
 Due to structured concurrency invariants (see below), `obj` in this example
-is guaranteed to remain in scope unitl `started` is invoked in the child task.
+is guaranteed to remain in scope until `started` is invoked in the child task.
 
 ## The task tree
 
@@ -573,7 +573,7 @@ These can be used like this:
     Task<int /*errno*/> flush() override { return corral::just(0); }
 ```
 
-This may also be used if a function expressed as an asyncronous function
+This may also be used if a function expressed as an asynchronous function
 may or may not complete immediately. One example is combining a potentially
 costly operation with a cache of its results:
 
