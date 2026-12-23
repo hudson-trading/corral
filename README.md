@@ -47,10 +47,10 @@ remote servers, whichever responds first, and returns the socket.
 
 ```cpp
 using tcp = boost::asio::tcp;
-boost::asio::io_service io_service;
+boost::asio::io_context io_context;
 
 corral::Task<tcp::socket> myConnect(tcp::endpoint main, tcp::endpoint backup) {
-    tcp::socket mainSock(io_service), backupSock(io_service);
+    tcp::socket mainSock(io_context), backupSock(io_context);
 
     auto [mainErr, backupErr, timeout] = co_await corral::anyOf(
         // Main connection attempt
@@ -58,13 +58,13 @@ corral::Task<tcp::socket> myConnect(tcp::endpoint main, tcp::endpoint backup) {
 
         // Backup connection, with staggered startup
         [&]() -> corral::Task<boost::system::error_code> {
-            co_await corral::sleepFor(io_service, 100ms);
+            co_await corral::sleepFor(io_context, 100ms);
             co_return co_await backupSock.async_connect(
                 backup, corral::asio_nothrow_awaitable);
         },
 
         // Timeout on the whole thing
-        corral::sleepFor(io_service, 3s));
+        corral::sleepFor(io_context, 3s));
 
     if (mainErr && !*mainErr) {
         co_return mainSock;
