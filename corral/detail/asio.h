@@ -40,7 +40,7 @@ template <bool ThrowOnError> struct asio_awaitable_t {
 } // namespace detail
 
 /// As ASIO completion token, suitable for passing into any `asio::async_*()`
-/// funciton, which would convert it into corral C++20 awaitable.
+/// function, which would convert it into corral C++20 awaitable.
 ///
 /// Requires the first argument of the completion signature to be `error_code`,
 /// and throws `system_error` exception if called with a nontrivial error code.
