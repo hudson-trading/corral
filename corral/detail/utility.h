@@ -25,6 +25,7 @@
 
 #pragma once
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <version>
 

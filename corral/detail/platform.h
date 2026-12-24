@@ -25,6 +25,8 @@
 
 #pragma once
 
+#include <exception>
+
 #if defined(_MSC_VER)
 #include <intrin.h>
 #pragma intrinsic(_ReturnAddress)
