@@ -1153,3 +1153,31 @@ CORRAL_TEST_CASE("make-awaitable") {
 }
 
 } // namespace
+
+CORRAL_TEST_CASE("shared-refused-early-cancel") {
+    // An operation which declines early cancellation, and completes
+    // as soon as it is started.
+    struct Op {
+        bool& started;
+        bool await_ready() const noexcept { return false; }
+        bool await_early_cancel() noexcept { return false; }
+        void await_suspend(Handle h) {
+            started = true;
+            h.resume();
+        }
+        bool await_cancel(Handle) noexcept { return false; }
+        bool await_must_resume() const noexcept { return true; }
+        void await_resume() { CATCH_CHECK(started); }
+    };
+
+    bool started = false;
+    Shared<Op> shared{std::in_place, started};
+    CORRAL_WITH_NURSERY(n) {
+        n.start([&]() -> Task<> {
+            n.cancel();
+            co_await shared;
+        });
+        co_return join;
+    };
+    CATCH_CHECK(started);
+}
