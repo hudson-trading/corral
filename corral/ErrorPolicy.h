@@ -25,6 +25,7 @@
 
 #pragma once
 #include <concepts>
+#include <exception>
 #include <type_traits>
 #include <utility>
 

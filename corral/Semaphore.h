@@ -24,7 +24,10 @@
 // SPDX-License-Identifier: MIT
 
 #pragma once
+
+#include <functional>
 #include "detail/ParkingLot.h"
+#include "utility.h"
 
 namespace corral {
 

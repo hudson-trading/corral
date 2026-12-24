@@ -26,6 +26,7 @@
 #pragma once
 #include <algorithm>
 #include <tuple>
+#include <vector>
 
 #include "../Task.h"
 #include "../concepts.h"

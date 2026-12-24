@@ -27,6 +27,8 @@
 
 #include "../concepts.h"
 #include "../config.h"
+#include "../utility.h"
+#include "ScopeGuard.h"
 #include "frames.h"
 #include "utility.h"
 

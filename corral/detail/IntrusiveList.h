@@ -25,6 +25,10 @@
 
 #pragma once
 
+#include <iterator>
+#include <type_traits>
+#include <utility>
+
 namespace corral::detail {
 
 template <class T> class IntrusiveList;
