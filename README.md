@@ -22,13 +22,13 @@ find a lot here that looks familiar. A few of corral's design goals are:
   implementations of asynchronous I/O and event loops. We wanted
   to be able to use coroutines with them, as well as pretty much
   any other existing solution for asynchronous I/O (such as Asio,
-  libuv, or libevent).
+  libuv, libevent, or Qt).
 
 * ***Bridging with callbacks***: the majority of existing code uses
   callbacks for asynchronous I/O; rewriting all of it from the ground
   up, while entertaining, tends not to be a realistic option.  We
   needed a way to have coroutine "pockets" in the middle of legacy
-  code, being able call or be called from older code that's still
+  code, being able to call or be called from older code that's still
   using callbacks — so people could onboard gradually, one small piece
   at a time, getting benefit from these small pieces immediately.
 
@@ -75,22 +75,3 @@ corral::Task<tcp::socket> myConnect(tcp::endpoint main, tcp::endpoint backup) {
     }
 }
 ```
-
-## Prerequisites and installation
-
-Corral is a header-only library, so you can just copy the `corral`
-subdirectory into your project and start using it. It does not depend
-on any external libraries on its own. If you want to build the tests,
-you will need Catch2, and the examples require various other I/O libraries.
-
-Obviously a recent C++ compiler is required. The library has been tested on gcc-11
-and clang-15+, and was known to occasionally ICE gcc-10.2 back in the day.
-
-To allow people to explore more easily and quickly get something running,
-corral ships with support for Asio out of the box: pass
-`corral::asio_awaitable` (or `corral::asio_nothrow_awaitable`) to any Asio async
-operation to make it return a corral-compatible awaitable (you need
-to #include `corral/asio.h` or `corral/asio-standalone.h`, depending on whether
-you use boost or standalone version of Asio). Other I/O frameworks
-or event loops can also be adapted to corral relatively straightforwardly.
-`examples/qt_echo_server.cc` shows bridging of corral and Qt.

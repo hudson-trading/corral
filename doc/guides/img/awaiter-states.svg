@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 580" width="940" height="580" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#8a8a8a"/></marker></defs>
+<g transform="translate(0,6)">
+<g fill="none" stroke="#8a8a8a" stroke-width="1.4">
+<path d="M264 140 L125 140 L125 222" marker-end="url(#arrow)"/>
+<path d="M336 140 L494 140" marker-end="url(#arrow)"/>
+<path d="M315 122 L315 42 L765 42" marker-end="url(#arrow)"/>
+<path d="M300 158 L300 222" marker-end="url(#arrow)"/>
+<path d="M254 240 L160 240" marker-end="url(#arrow)"/>
+<path d="M346 240 L497 240" marker-end="url(#arrow)"/>
+<path d="M330 222 L330 190 L400 190 L400 146 A6 6 0 0 1 400 134 L400 42"/>
+<path d="M300 258 L300 322" marker-end="url(#arrow)"/>
+<path d="M840 32 L840 12 L95 12 L95 222" marker-end="url(#arrow)"/>
+<path d="M872 68 L872 448 L633 448" marker-end="url(#arrow)"/>
+<path d="M904 68 L904 540 L335 540" marker-end="url(#arrow)"/>
+<path d="M626 140 L660 140 L660 432 L633 432" marker-end="url(#arrow)"/>
+<path d="M560 158 L560 222" marker-end="url(#arrow)"/>
+<path d="M623 240 L660 240"/>
+<path d="M560 258 L560 322" marker-end="url(#arrow)"/>
+<path d="M260 340 L30 340 L30 240 L60 240" marker-end="url(#arrow)"/>
+<path d="M340 340 L512 340" marker-end="url(#arrow)"/>
+<path d="M300 358 L300 422" marker-end="url(#arrow)"/>
+<path d="M560 358 L560 422" marker-end="url(#arrow)"/>
+<path d="M487 440 L335 440" marker-end="url(#arrow)"/>
+<path d="M560 458 L560 500 L306 500 A6 6 0 0 0 294 500 L30 500 L30 240"/>
+<path d="M300 458 L300 522" marker-end="url(#arrow)"/>
+</g>
+<g font-size="11" fill="#00897b">
+<text x="195" y="134" text-anchor="middle">EC</text>
+<text x="445" y="134" text-anchor="middle">!EC</text>
+<text x="322" y="92" text-anchor="start">R</text>
+<text x="292" y="196" text-anchor="end">!R</text>
+<text x="210" y="234" text-anchor="middle">EC</text>
+<text x="420" y="234" text-anchor="middle">!EC</text>
+<text x="407" y="100" text-anchor="start">R</text>
+<text x="308" y="296" text-anchor="start">suspend</text>
+<text x="470" y="9" text-anchor="middle">EC</text>
+<text x="866" y="250" text-anchor="end">!EC</text>
+<text x="740" y="534" text-anchor="middle">await_resume()</text>
+<text x="666" y="190" text-anchor="start">R</text>
+<text x="552" y="196" text-anchor="end">!R</text>
+<text x="666" y="256" text-anchor="start">R</text>
+<text x="568" y="296" text-anchor="start">suspend</text>
+<text x="140" y="334" text-anchor="middle">C</text>
+<text x="425" y="334" text-anchor="middle">!C</text>
+<text x="308" y="396" text-anchor="start">resume</text>
+<text x="568" y="396" text-anchor="start">resume</text>
+<text x="410" y="434" text-anchor="middle">MR</text>
+<text x="450" y="494" text-anchor="middle">!MR</text>
+<text x="308" y="482" text-anchor="start">await_resume()</text>
+</g>
+<g font-size="13" fill="#202020" text-anchor="middle" stroke-width="1.2">
+<rect x="264" y="122" width="72" height="36" rx="6" fill="#f2f2f2" stroke="#606060"/>
+<text x="300" y="144.5" stroke="none">Initial</text>
+<rect x="254" y="222" width="92" height="36" rx="6" fill="#f2f2f2" stroke="#606060"/>
+<text x="300" y="244.5" stroke="none">NotReady</text>
+<rect x="260" y="322" width="80" height="36" rx="6" fill="#f2f2f2" stroke="#606060"/>
+<text x="300" y="344.5" stroke="none">Running</text>
+<rect x="265" y="422" width="70" height="36" rx="6" fill="#f2f2f2" stroke="#606060"/>
+<text x="300" y="444.5" stroke="none">Ready</text>
+<rect x="265" y="522" width="70" height="36" rx="6" fill="#d8ecd8" stroke="#606060"/>
+<rect x="268" y="525" width="64" height="30" rx="4" fill="none" stroke="#606060"/>
+<text x="300" y="544.5" stroke="none">Done</text>
+<rect x="60" y="222" width="100" height="36" rx="6" fill="#f3d9d9" stroke="#606060"/>
+<rect x="63" y="225" width="94" height="30" rx="4" fill="none" stroke="#606060"/>
+<text x="110" y="244.5" stroke="none">Cancelled</text>
+<rect x="494" y="122" width="132" height="36" rx="6" fill="#f2f2f2" stroke="#606060"/>
+<text x="560" y="144.5" stroke="none">InitialCxlPend</text>
+<rect x="497" y="222" width="126" height="36" rx="6" fill="#f2f2f2" stroke="#606060"/>
+<text x="560" y="244.5" stroke="none">CancelPending</text>
+<rect x="512" y="322" width="96" height="36" rx="6" fill="#f2f2f2" stroke="#606060"/>
+<text x="560" y="344.5" stroke="none">Cancelling</text>
+<rect x="487" y="422" width="146" height="36" rx="6" fill="#f2f2f2" stroke="#606060"/>
+<text x="560" y="444.5" stroke="none">ReadyAfterCancel</text>
+<rect x="765" y="32" width="150" height="36" rx="6" fill="#f2f2f2" stroke="#606060"/>
+<text x="840" y="54.5" stroke="none">ReadyImmediately</text>
+</g></g></svg>

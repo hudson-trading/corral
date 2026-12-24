@@ -1,7 +1,9 @@
+# Live objects
+
 ## Spawning tasks that outlive you
 
-As described previously, Corral adheres to structured concurrency
-principles, requiring each running task to be awaited by a parent task
+As already [described](structured-concurrency.md), corral adheres to structured
+concurrency principles, requiring each running task to be awaited by a parent task
 that can accept its result (or exception) when the child terminates
 and can cancel the child if the parent needs to exit.  Typically this
 is done by letting the parent `co_await` the child, either directly or
@@ -64,7 +66,9 @@ This allows bending the rules a little, but still in an organized way:
       can (and likely will) spawn tasks which will continue running
       after the function returns.
 
-## Live objects
+
+
+## The live object pattern
 
 Frequently, it is useful to have a nursery that is effectively 'associated
 with' a particular instance of a class, and thus can supervise tasks that
@@ -105,7 +109,7 @@ CORRAL_WITH_NURSERY(n) {
 ```
 
 Instead, we recommend an approach akin to two-phase initialization,
-which we refer to as a "live object". The idea is that you define your
+which we refer to as a "**live object**". The idea is that you define your
 object to contain a nursery *pointer* as a member, and endow it with
 an async method `run()` which opens the nursery, starts up the support
 tasks, and stashes the pointer for other methods to use:
@@ -154,9 +158,8 @@ task. That means any tasks still running in the nursery during cleanup
 may continue to use the nursery pointer to start additional tasks
 to perform whatever operations are needed in order to cleanly shut down.
 Such tasks will begin execution in an already-cancelled state (so they
-probably want to make careful use of `corral::noncancellable()`
-or `corral::untilCancelledAnd()`), but in many cases that's
-preferable to not being able to start them at all.
+probably want to make careful use of `corral::noncancellable()`), but in
+many cases that's preferable to not being able to start them at all.
 
 Using such a class typically involves opening a nursery, and submitting
 the `run()` task to run there in the background:
@@ -170,12 +173,13 @@ CORRAL_WITH_NURSERY(n) {
     // of the nursery block
     obj.beginThing();
 
-    co_return corral::cancel; // shut down the background task
+    co_return corral::cancel; // shut down `obj.run()`
                               // and any children thereof
 };
 ```
 
-Note the use of the suspending version of `Nursery::start()` here;
+Note the use of the suspending version of `Nursery::start()` here
+(see [Suspending `start()`](nurseries.md#suspending-start) for `TaskStarted`);
 this ensures that `beginThing()` will not be called before `run()`
 starts executing, which is important because such a call would try to
 submit a task into a nullptr nursery.
@@ -221,10 +225,10 @@ For example, a member function like this:
 
 ```cpp
 corral::Task<void> MyObject::foo() {
-    // assume run() runs in background, and nursery_ available
+    // assume run() runs in the background, and nursery_ is available
     CORRAL_TRY { /*...*/ }
     CORRAL_FINALLY {
-        co_await sleep(500_ms);
+        co_await corral::sleepFor(io_context, 500ms);
         nursery_->start(...);
     };
 }
@@ -233,16 +237,16 @@ corral::Task<void> MyObject::foo() {
 — is likely to trigger a use-after-free, if `openNursery()` processes
 the cancellation first and closes the nursery.
 
-Accounting for such use cases require processing cancellation sequentially:
+Accounting for such use cases requires processing cancellation sequentially:
 first cancel the user code (which may be using the object), and after
 it completes, proceed with cancelling `run()`. Nurseries do not offer
-such a functionality, so setting this up requires somewhat creative employment
+such functionality, so setting this up requires somewhat creative employment
 of nested nurseries, `noncancellable()`, scope guards, and events to propagate
 cancellation.
 
-To accommodate for this, corral offers another combiner, `with()`. It takes
+To accommodate this, corral offers another combiner, `with()`. It takes
 two callable objects (which should return awaitables), starts the first task,
-and after it signals readiness (through invocation of passed in `TaskStarted<>`),
+and after it signals readiness (through invocation of the passed-in `TaskStarted<>`),
 starts the other one concurrently. When completed (or when cancelling), it makes
 sure the latter task fully completes (and is destroyed, along with any held local
 variables or scope guards) before proceeding with the cancellation of the first
@@ -257,7 +261,7 @@ auto MyObject::run() {
         CORRAL_WITH_NURSERY(n) {
             co_await n.start(corral::openNursery, std::ref(nursery_));
             started(); // signal readiness
-            co_return async::join;
+            co_return corral::join;
         };
     };
 }
@@ -275,7 +279,7 @@ corral::Task<void> someUserCode() {
 }
 ```
 
-The enclosing tasks (`run()` in the above example) should normally run
-until cancelled. It may end by an error (in which case the error
-is propagated out of `with()` block), but successful completion
+The enclosing task (`run()` in the above example) should normally run
+until cancelled. It may end with an error (in which case the error
+is propagated out of the `with()` block), but successful completion
 will trigger an assert.

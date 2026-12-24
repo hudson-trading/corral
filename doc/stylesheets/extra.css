@@ -1,0 +1,14 @@
+/* Inline code inside headings (e.g. `## `Nursery`` in the API reference)
+   should read as part of the heading, not as a code chip, so that it
+   doesn't visually merge with the code block that usually follows. */
+.md-typeset h1 code,
+.md-typeset h2 code,
+.md-typeset h3 code,
+.md-typeset h4 code {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: inherit;
+  font-size: 0.9em;
+}

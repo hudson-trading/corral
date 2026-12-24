@@ -1,0 +1,94 @@
+site_name: Corral
+site_description: Lightweight structured concurrency for C++20
+site_author: Hudson River Trading
+site_url: https://hudson-trading.github.io/corral
+
+repo_url: https://github.com/hudson-trading/corral
+repo_name: hudson-trading/corral
+edit_uri: edit/master/doc/
+
+docs_dir: doc
+site_dir: site
+
+theme:
+  name: material
+  variant: modern
+
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+  font: false
+
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - content.action.edit
+    - toc.follow
+
+markdown_extensions:
+  - tables
+  - def_list
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.highlight:
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - toc:
+      permalink: true
+
+plugins:
+  - search
+
+extra_css:
+  - stylesheets/extra.css
+
+nav:
+  - Home: index.md
+  - Getting started:
+    - Prerequisites and installation: getting-started/installation.md
+    - Your first async function: getting-started/first-async-function.md
+    - Asio support: getting-started/asio.md
+  - Fundamentals:
+    - Structured concurrency: fundamentals/structured-concurrency.md
+    - Combiners: fundamentals/combiners.md
+    - Nurseries: fundamentals/nurseries.md
+    - Cancellation: fundamentals/cancellation.md
+    - Live objects: fundamentals/live-objects.md
+    - Error handling: fundamentals/error-handling.md
+  - Guides:
+    - Integrating an event loop: guides/event-loop.md
+    - Writing custom awaitables: guides/custom-awaitables.md
+    - Ready tasks: guides/ready-tasks.md
+    - Callback portals: guides/callback-portals.md
+    - Unsafe nurseries: guides/unsafe-nurseries.md
+    - Multithreading: guides/multithreading.md
+  - API reference:
+    - Overview: reference/index.md
+    - Core: reference/core.md
+    - Combiners and wrappers: reference/combiners.md
+    - Synchronization primitives: reference/sync.md
+    - Multithreading support: reference/threads.md
+    - Introspection and Executor: reference/lowlevel.md
