@@ -1210,3 +1210,81 @@ CORRAL_TEST_CASE("make-awaitable") {
 }
 
 } // namespace
+
+CORRAL_TEST_CASE("shared-refused-early-cancel") {
+    // An operation which declines early cancellation, and completes
+    // as soon as it is started.
+    struct Op {
+        // Clang 15 cannot initialize an aggregate with parentheses
+        explicit Op(bool& s) : started(s) {}
+
+        bool& started;
+        bool await_ready() const noexcept { return false; }
+        bool await_early_cancel() noexcept { return false; }
+        void await_suspend(Handle h) {
+            started = true;
+            h.resume();
+        }
+        bool await_cancel(Handle) noexcept { return false; }
+        bool await_must_resume() const noexcept { return true; }
+        void await_resume() { CATCH_CHECK(started); }
+    };
+
+    bool started = false;
+    Shared<Op> shared{std::in_place, started};
+    CORRAL_WITH_NURSERY(n) {
+        n.cancel();
+        co_await shared;
+        co_return join;
+    };
+    CATCH_CHECK(started);
+}
+
+CORRAL_TEST_CASE("shared-join-while-cancelling") {
+    // An operation which declines cancellation, and completes only
+    // when the test resumes it.
+    struct Op {
+        explicit Op(Handle& h) : parent(h) {}
+
+        Handle& parent;
+        bool done = false;
+        bool await_ready() const noexcept { return false; }
+        bool await_early_cancel() noexcept { return false; }
+        void await_suspend(Handle h) { parent = h; }
+        bool await_cancel(Handle) noexcept { return false; }
+        bool await_must_resume() const noexcept { return true; }
+        int await_resume() {
+            CATCH_CHECK(done);
+            return 42;
+        }
+    };
+
+    Handle parent;
+    int received = 0;
+    Shared<Op> shared{std::in_place, parent};
+    CORRAL_WITH_NURSERY(n) {
+        n.start([&]() -> Task<> {
+            CORRAL_WITH_NURSERY(cancelled) {
+                cancelled.cancel();
+                co_await shared;
+                co_return join;
+            };
+        });
+        while (!parent) {
+            co_await yield;
+        }
+        bool joining = false;
+        n.start([&]() -> Task<> {
+            joining = true;
+            received = co_await shared;
+        });
+        while (!joining) {
+            co_await yield;
+        }
+        CATCH_CHECK(received == 0);
+        shared.get()->done = true;
+        parent.resume();
+        co_return join;
+    };
+    CATCH_CHECK(received == 42);
+}
