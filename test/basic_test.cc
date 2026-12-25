@@ -118,7 +118,10 @@ CORRAL_TEST_CASE("nonmoveable") {
 
 CORRAL_TEST_CASE("return-types") {
     int x = 42;
-    const int cx = 43;
+    // Deliberately not a constant expression: MSVC does not capture
+    // constant-initialized const locals by reference, and binds `cx`
+    // inside the lambda to a temporary instead.
+    const int cx = x + 1;
 
     auto refTask = [&]() -> Task<int&> { co_return x; };
     int& ref = co_await refTask();

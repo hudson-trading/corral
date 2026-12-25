@@ -25,6 +25,10 @@
 
 #pragma once
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <memory>
 #include <tuple>
 
 #include "../Task.h"
@@ -33,6 +37,14 @@
 #include "Promise.h"
 #include "frames.h"
 #include "utility.h"
+
+#if defined(_MSC_VER) && __cpp_exceptions
+// Exported by vcruntime (used by the STL's own excptptr.cpp); yields the
+// thread's slot holding the `EXCEPTION_RECORD*` of the exception currently
+// being handled. Declared without `__declspec(dllimport)` so that it links
+// against both the DLL and the static CRT.
+extern "C" void** __cdecl __current_exception();
+#endif
 
 namespace corral::detail {
 
@@ -45,6 +57,94 @@ class TryBlockBase : public TaskParent<void> {
 };
 
 struct Ellipsis {};
+
+#if defined(_MSC_VER) && __cpp_exceptions
+// On the MSVC C++ ABI (MSVC proper and clang-cl, but *not* MinGW, which
+// uses the Itanium ABI and refcounted exception objects), `exception_ptr`
+// owns a private copy of the exception object, and `rethrow_exception()`
+// throws yet another, temporary copy that is destroyed as soon as the
+// catch clause which bound to it completes. Since catch-handler tasks run
+// after the catch clause in TryBlock::dispatchException() has returned,
+// passing the reference bound there into the handler would leave it
+// dangling. The helpers below recover a reference into the copy owned by
+// the exception_ptr instead, which stays alive for as long as the TryBlock
+// holds the exception_ptr.
+//
+// This relies on two layouts frozen by the MSVC ABI:
+//   * `std::exception_ptr` is layout-compatible with
+//     `std::shared_ptr<const EXCEPTION_RECORD>`, whose first word is the
+//     record pointer;
+//   * a C++ exception record carries the `EHParameters` from vcruntime's
+//     `ehdata.h` in its `ExceptionInformation` array.
+
+/// Mirror of `EXCEPTION_RECORD` (from `<winnt.h>`) for a C++ exception,
+/// with `ExceptionInformation` spelled out as the C++ EH parameters.
+/// Declared here to avoid dragging `<windows.h>` into a public header.
+struct MsvcEhRecord {
+    static constexpr unsigned long CxxExceptionCode = 0xE06D7363; // 'msc'
+    static constexpr std::uintptr_t CxxMagicNumber = 0x19930520;
+
+    unsigned long exceptionCode;
+    unsigned long exceptionFlags;
+    const MsvcEhRecord* nestedRecord;
+    const void* exceptionAddress;
+    unsigned long numberParameters;
+
+    // ExceptionInformation[0]: EH_MAGIC_NUMBER1, identifies the C++ EH
+    // parameter layout that follows.
+    std::uintptr_t magic;
+    // ExceptionInformation[1]: the (most-derived) exception object.
+    void* exceptionObject;
+    // ExceptionInformation[2]: the compiler-generated `_ThrowInfo` for
+    // the thrown type (destructor, list of catchable base types, etc.).
+    // Exactly one of those exists per thrown type, so pointer equality
+    // identifies the thrown type.
+    const void* throwInfo;
+    // ExceptionInformation[3] (64-bit only) is the image base used to
+    // resolve RVAs in `throwInfo`; not needed here.
+
+    bool isCxxException() const noexcept {
+        return exceptionCode == CxxExceptionCode && magic == CxxMagicNumber;
+    }
+
+    /// The record for the exception currently being handled.
+    static const MsvcEhRecord* current() noexcept {
+        return *reinterpret_cast<MsvcEhRecord**>(::__current_exception());
+    }
+
+    /// The record stored inside an exception_ptr.
+    static const MsvcEhRecord* storedIn(const std::exception_ptr& p) noexcept {
+        return *reinterpret_cast<const MsvcEhRecord* const*>(&p);
+    }
+};
+
+/// Given a reference bound by a catch clause to the temporary thrown by
+/// `rethrow_exception(p)`, returns a reference to the same subobject
+/// inside the copy owned by `p`.
+///
+/// Both copies were copy-constructed from the same most-derived object,
+/// so they share layout, vtables and vbtables; hence the displacement the
+/// compiler applied to produce `caught` (base class adjustment, if any)
+/// is valid for the owned copy as well.
+template <class T>
+T& retainCaughtException(const std::exception_ptr& p, T& caught) noexcept {
+    const MsvcEhRecord* live = MsvcEhRecord::current();
+    const MsvcEhRecord* stored = MsvcEhRecord::storedIn(p);
+    if (!live || !stored || !live->isCxxException() ||
+        !stored->isCxxException() || live->throwInfo != stored->throwInfo) {
+        // The exception being handled is not a rethrow of `p`, or the ABI
+        // differs from what we expect; continuing would hand out a dangling
+        // reference, so bail out loudly instead.
+        std::terminate();
+    }
+    const char* caughtAddr =
+            reinterpret_cast<const char*>(std::addressof(caught));
+    const std::ptrdiff_t offset =
+            caughtAddr - static_cast<const char*>(live->exceptionObject);
+    return *reinterpret_cast<T*>(static_cast<char*>(stored->exceptionObject) +
+                                 offset);
+}
+#endif
 
 #if defined(__clang__) && __clang_major__ < 19
 // See TryBlock::continuation() below for details.
@@ -231,8 +331,16 @@ class TryBlock final : public TryBlockBase,
                     std::rethrow_exception(exception_);
                 } catch (Exception ex) {
                     exceptionHandled_ = true;
-                    return invoke(std::get<I>(catchLambdas_),
-                                  std::forward<Exception>(ex));
+#if defined(_MSC_VER) && __cpp_exceptions
+                    if constexpr (std::is_reference_v<Exception>) {
+                        return invoke(std::get<I>(catchLambdas_),
+                                      retainCaughtException(exception_, ex));
+                    } else
+#endif
+                    {
+                        return invoke(std::get<I>(catchLambdas_),
+                                      std::forward<Exception>(ex));
+                    }
                 } catch (...) { return dispatchException<I + 1>(); }
             }
         }

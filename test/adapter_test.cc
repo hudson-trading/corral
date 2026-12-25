@@ -480,6 +480,59 @@ CORRAL_TEST_CASE("try-no-finally-no-macros") {
     // clang-format on
 }
 
+namespace {
+struct ErrorTag {
+    int tag = 42;
+    virtual ~ErrorTag() = default;
+};
+// Catching this as `std::runtime_error&` binds to a base subobject at a
+// nonzero offset, which exercises the base-class displacement handling in
+// TryBlock::dispatchException().
+struct TaggedError : ErrorTag, std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+} // namespace
+
+CORRAL_TEST_CASE("try-caught-exception-outlives-suspension") {
+    // The exception object passed to the catch handler must remain valid
+    // for the whole duration of the handler, not just until its first
+    // suspension point.
+    StageChecker stage;
+    auto g3 = stage.requireOnExit(3);
+    CORRAL_TRY {
+        stage.require(0);
+        co_await t.sleep(1ms);
+        throw TaggedError("test");
+    }
+    CORRAL_CATCH(const std::runtime_error& e) {
+        stage.require(1);
+        CATCH_CHECK(std::string(e.what()) == "test");
+        co_await t.sleep(1ms);
+        CATCH_CHECK(std::string(e.what()) == "test");
+        co_await t.sleep(1ms);
+        CATCH_CHECK(dynamic_cast<const TaggedError&>(e).tag == 42);
+        stage.require(2);
+    };
+}
+
+CORRAL_TEST_CASE("try-caught-exception-outlives-suspension-no-macros") {
+    StageChecker stage;
+    auto g3 = stage.requireOnExit(3);
+    // clang-format off
+    co_await try_([&]() -> Task<> {
+        stage.require(0);
+        co_await t.sleep(1ms);
+        throw TaggedError("test");
+    }).catch_([&](const std::exception& e) -> Task<> {
+        stage.require(1);
+        co_await t.sleep(1ms);
+        CATCH_CHECK(std::string(e.what()) == "test");
+        CATCH_CHECK(dynamic_cast<const TaggedError&>(e).tag == 42);
+        stage.require(2);
+    });
+    // clang-format on
+}
+
 CORRAL_TEST_CASE("try-uncaught-exception") {
     StageChecker stage;
     auto g4 = stage.requireOnExit(4);
@@ -518,7 +571,11 @@ CORRAL_TEST_CASE("try-reraised") {
         };
     } catch (std::runtime_error& e) {
         stage.require(3);
+#ifndef _MSC_VER
+        // On the MSVC ABI, every rethrow_exception() throws a fresh copy
+        // of the exception object, so identity is not preserved there.
         CATCH_CHECK(ex == &e);
+#endif
         CATCH_CHECK(std::string(e.what()) == "test");
     }
 }
