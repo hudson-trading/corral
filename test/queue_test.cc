@@ -25,6 +25,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <stdexcept>
 #include <type_traits>
@@ -33,6 +34,28 @@
 
 #include "config.h"
 #include "../corral/detail/Queue.h"
+
+CATCH_TEST_CASE("queue-over-aligned-elements") {
+    struct alignas(1024) Item {
+        int value;
+    };
+    auto checkAligned = [](const Item& item) {
+        CATCH_CHECK(reinterpret_cast<uintptr_t>(&item) % alignof(Item) == 0);
+    };
+
+    // A single buffer might be suitably aligned by chance; keep a few alive.
+    std::vector<corral::detail::Queue<Item>> queues;
+    for (int i = 0; i < 8; ++i) {
+        queues.emplace_back(1);
+        queues.back().push_back(Item{i});
+        checkAligned(queues.back().front());
+    }
+
+    for (auto& queue : queues) {
+        queue.push_back(Item{0}); // Forces growth.
+        queue.for_each_item(checkAligned);
+    }
+}
 
 #if __cpp_exceptions
 
