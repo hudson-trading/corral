@@ -52,7 +52,7 @@ class Queue {
 
   public:
     explicit Queue(size_t capacity)
-      : buffer_(static_cast<T*>(malloc(capacity * sizeof(T)))),
+      : buffer_(std::allocator<T>{}.allocate(capacity)),
         capacity_(capacity),
         head_(buffer_),
         tail_(buffer_),
@@ -80,7 +80,9 @@ class Queue {
         };
         destroyRange(first_range());
         destroyRange(second_range());
-        free(buffer_);
+        if (buffer_) { // null if moved from
+            std::allocator<T>{}.deallocate(buffer_, capacity_);
+        }
     }
 
     size_t capacity() const { return capacity_; }
