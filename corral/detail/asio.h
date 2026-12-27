@@ -26,6 +26,7 @@
 #pragma once
 
 #include <chrono>
+#include <memory>
 #include <type_traits>
 
 #include "../Executor.h"
@@ -274,13 +275,27 @@ template <class AsioImpl> struct AsioEventLoopTraitsImpl {
 template <class AsioImpl> struct AsioThreadNotificationImpl {
     AsioThreadNotificationImpl(typename AsioImpl::io_context&,
                                void (*)(void*),
-                               void*) {}
+                               void*)
+      : alive_(std::make_shared<bool>(true)) {}
+
+    ~AsioThreadNotificationImpl() { *alive_ = false; }
 
     void post(typename AsioImpl::io_context& io,
               void (*fn)(void*),
               void* arg) noexcept {
-        AsioImpl::dispatch(io, [fn, arg] { fn(arg); });
+        // The handler may still be queued in the io_context after this
+        // object (and the ThreadPool owning it) is gone, so check before
+        // calling back. The flag is only written and read on the thread
+        // running the io_context.
+        AsioImpl::dispatch(io, [fn, arg, alive = alive_] {
+            if (*alive) {
+                fn(arg);
+            }
+        });
     }
+
+  private:
+    std::shared_ptr<bool> alive_;
 };
 
 template <class AsioImpl, bool ThrowOnError, class... Ret>

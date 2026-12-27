@@ -281,6 +281,32 @@ CORRAL_BOOST_ASIO_TEST_CASE("asio-thread-pool-stress", "[asio]") {
     }
 }
 
+// Destroying a thread pool once all its tasks have completed is allowed,
+// even if a worker thread has already posted a completion notification which
+// the event loop has not delivered yet. The notification must not touch
+// the dead pool.
+CORRAL_BOOST_ASIO_TEST_CASE("asio-thread-pool-stale-notification", "[asio]") {
+    auto tp = std::make_unique<corral::ThreadPool>(io, 2);
+    co_await corral::allOf(
+            [&]() -> corral::Task<> {
+                co_await tp->run([] {});
+                // Block the event loop thread while the second task completes
+                // and posts its own notification. The current notification
+                // will pick up that completion too, so the second
+                // notification is left behind in the io_context.
+                std::this_thread::sleep_for(100ms);
+            },
+            [&]() -> corral::Task<> {
+                co_await tp->run([] { std::this_thread::sleep_for(20ms); });
+            });
+
+    // No tasks are pending, so destroying the pool is fine.
+    tp.reset();
+
+    // Keep the event loop running so the stale notification gets delivered.
+    co_await corral::sleepFor(io, 50ms);
+}
+
 struct dynamic_buffer_init {
     template<typename CompletionHandler, typename DynamicBuffer>
     void operator()(CompletionHandler h, DynamicBuffer&&) const {

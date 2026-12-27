@@ -89,6 +89,9 @@ template <class EventLoopT> class ThreadNotification {
     /// ThreadNotification object, which was running `eventLoop` when it was
     /// created.
     /// Multiple `post()` calls may be coalesced into a single call to `fn`.
+    /// Calls that have not been delivered by the time the ThreadNotification
+    /// object is destroyed must be dropped: the thread pool may already be
+    /// gone by then.
     ///
     /// The `eventLoop`, `fn` and `args` are guaranteed match those passed to
     /// the object constructor (to facilitate stateless implementations).
