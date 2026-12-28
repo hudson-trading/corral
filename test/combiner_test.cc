@@ -332,6 +332,22 @@ CORRAL_TEST_CASE("mux-range") {
         CATCH_CHECK(ret[2] == 500);
     }
 
+    CATCH_SECTION("allof-move-only-results") {
+        Semaphore sem(2);
+        auto lock = [&]() -> Task<Semaphore::Lock> {
+            co_return co_await sem.lock();
+        };
+        std::vector<Task<Semaphore::Lock>> tasks;
+        tasks.push_back(lock());
+        tasks.push_back(lock());
+
+        auto guards = co_await allOf(tasks);
+        CATCH_CHECK(guards.size() == 2);
+        CATCH_CHECK(sem.value() == 0);
+        guards.clear();
+        CATCH_CHECK(sem.value() == 2);
+    }
+
     CATCH_SECTION("anyof-immediate") {
         auto imm = []() -> Task<int> { co_return 0; };
         v.push_back(imm());
