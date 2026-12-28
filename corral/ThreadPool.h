@@ -30,6 +30,7 @@
 // #include it explicitly if you need it.
 
 #include <atomic>
+#include <bit>
 #include <condition_variable>
 #include <functional>
 #include <memory>
@@ -626,31 +627,40 @@ inline void ThreadPool::pushToCQ(ThreadPool::Task* task) {
 inline void ThreadPool::drainCQ() {
     detail::IntrusivePtr<Data> dd = d;
 
-    while (true) {
-        Task* head = dd->cqHead.exchange(nullptr, std::memory_order_acquire);
-        if (!head) {
-            break;
-        }
+    // Note: only do one exchange per tick -- otherwise there might be a race:
+    //   - this thread grabs the completion queue;
+    //   - another thread pushes the last task and posts a notification (holding
+    //     a raw pointer to the pool);
+    //   - this thread does the second iteration of the loop, gets the last
+    //     event, proceesses it, and resumes the parent;
+    //   - the parent destroys the pool (it's entitled to, since the pool
+    //     is technically idle);
+    //   - the notification is processed, calling `drainCQ()` on the destroyed
+    //     pool.
 
-        // Reverse the list to process completion events in FIFO order
-        Task* prev = nullptr;
-        Task* curr = head;
-        while (curr) {
-            Task* next = curr->next_;
-            curr->next_ = prev;
-            prev = curr;
-            curr = next;
-        }
+    Task* head = dd->cqHead.exchange(nullptr, std::memory_order_acquire);
+    if (!head) {
+        return;
+    }
 
-        // Process the list
-        for (Task* t = prev; t;) {
-            Task* next = t->next_;
-            t->parent_.resume();
-            // Note: this may have deleted this, so we grabbed
-            // `dd` above to extend lifetime of all member
-            // variables.
-            t = next;
-        }
+    // Reverse the list to process completion events in FIFO order
+    Task* prev = nullptr;
+    Task* curr = head;
+    while (curr) {
+        Task* next = curr->next_;
+        curr->next_ = prev;
+        prev = curr;
+        curr = next;
+    }
+
+    // Process the list
+    for (Task* t = prev; t;) {
+        Task* next = t->next_;
+        t->parent_.resume();
+        // Note: this may have deleted this, so we grabbed
+        // `dd` above to extend lifetime of all member
+        // variables.
+        t = next;
     }
 }
 

@@ -24,11 +24,10 @@
 // SPDX-License-Identifier: MIT
 
 #define CATCH_CONFIG_MAIN
-#include "config.h"
-
 #include <type_traits>
 
 #include "../corral/ThreadPool.h"
+#include "config.h"
 
 static_assert(!std::is_copy_constructible_v<corral::ThreadPool>);
 static_assert(!std::is_copy_assignable_v<corral::ThreadPool>);
@@ -47,7 +46,6 @@ static_assert(!std::is_copy_assignable_v<corral::ThreadPool>);
 #include <asio.hpp>
 
 #include "../corral/asio-standalone.h"
-#include "../corral/asio-standalone.h"
 #define CORRAL_ASIOS                                                           \
     corral::detail::BoostAsioImpl, corral::detail::StandaloneAsioImpl
 #else
@@ -55,12 +53,11 @@ static_assert(!std::is_copy_assignable_v<corral::ThreadPool>);
 #endif
 
 #if defined(CORRAL_HAVE_OPENSSL)
+#include <boost/asio/ssl.hpp>
+#include <boost/beast/ssl.hpp>
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
-
-#include <boost/asio/ssl.hpp>
-#include <boost/beast/ssl.hpp>
 #endif
 
 #include "../corral/corral.h"
@@ -281,48 +278,69 @@ CORRAL_BOOST_ASIO_TEST_CASE("asio-thread-pool-stress", "[asio]") {
     }
 }
 
+// Destroy the pool once all its tasks have completed, but keep the event
+// loop running afterwards. Any completion notification still queued in the
+// event loop at that point would be delivered to a dead pool (which ASan
+// reports as heap-use-after-free). Repeated a few times to make the race
+// likely to happen in each run.
+CORRAL_BOOST_ASIO_TEST_CASE("cpu-thread-pool-destroy-then-keep-running") {
+    for (int rep = 0; rep < 20; ++rep) {
+        uint64_t ret = 0;
+        {
+            corral::ThreadPool tp(io, 8);
+            corral::Semaphore sem{1000};
+            CORRAL_WITH_NURSERY(n) {
+                for (int count = 0; count < 20000; ++count) {
+                    n.start([&sem, &ret, &tp]() -> corral::Task<> {
+                        auto lk = co_await sem.lock();
+                        ret += co_await tp.run([] { return uint64_t(1); });
+                    });
+                }
+                co_return corral::join;
+            };
+        }
+        CATCH_CHECK(ret == 20000);
+        co_await corral::sleepFor(io, 5ms);
+    }
+}
+
 struct dynamic_buffer_init {
-    template<typename CompletionHandler, typename DynamicBuffer>
+    template <typename CompletionHandler, typename DynamicBuffer>
     void operator()(CompletionHandler h, DynamicBuffer&&) const {
         std::move(h)(boost::system::error_code{});
     }
 };
 
-template<typename DynamicBuffer, typename CompletionToken>
-auto maybe_streambuf_op(DynamicBuffer&& buffer, CompletionToken&& token) ->
-    decltype(
-        boost::asio::async_initiate<CompletionToken, void(boost::system::error_code)>(
-            dynamic_buffer_init{},
-            token,
-            std::forward<DynamicBuffer>(buffer)))
-{
-    return
-        boost::asio::async_initiate<CompletionToken, void(boost::system::error_code)>(
-            dynamic_buffer_init{},
-            token,
-            std::forward<DynamicBuffer>(buffer));
+template <typename DynamicBuffer, typename CompletionToken>
+auto maybe_streambuf_op(DynamicBuffer&& buffer, CompletionToken&& token)
+        -> decltype(boost::asio::async_initiate<
+                    CompletionToken,
+                    void(boost::system::error_code)>(
+                dynamic_buffer_init{},
+                token,
+                std::forward<DynamicBuffer>(buffer))) {
+    return boost::asio::async_initiate<CompletionToken,
+                                       void(boost::system::error_code)>(
+            dynamic_buffer_init{}, token, std::forward<DynamicBuffer>(buffer));
 }
 
 struct streambuf_init {
-    template<typename CompletionHandler>
+    template <typename CompletionHandler>
     void operator()(CompletionHandler h, boost::asio::streambuf&) const {
         std::move(h)(boost::system::error_code{});
     }
 };
 
-template<typename CompletionToken>
-auto maybe_streambuf_op(boost::asio::streambuf& buf, CompletionToken&& token) ->
-    decltype(
-        boost::asio::async_initiate<CompletionToken, void(boost::system::error_code)>(
-            streambuf_init{},
-            token,
-            std::ref(buf)))
-{
-    return
-        boost::asio::async_initiate<CompletionToken, void(boost::system::error_code)>(
-            streambuf_init{},
-            token,
-            std::ref(buf));
+template <typename CompletionToken>
+auto maybe_streambuf_op(boost::asio::streambuf& buf, CompletionToken&& token)
+        -> decltype(boost::asio::async_initiate<
+                    CompletionToken,
+                    void(boost::system::error_code)>(streambuf_init{},
+                                                     token,
+                                                     std::ref(buf))) {
+    return boost::asio::async_initiate<CompletionToken,
+                                       void(boost::system::error_code)>(
+            streambuf_init{}, token, std::ref(buf));
 }
 
 CORRAL_BOOST_ASIO_TEST_CASE("asio-initiate-sfinae-friendly", "[asio]") {
