@@ -1060,7 +1060,7 @@ class AllOfRange : public MuxRange<Policy, AllOfRange<Policy, Range>, Range> {
             for (auto& child : this->children()) {
                 ret.emplace_back(std::move(child.helper).result());
             }
-            return Policy::wrapValue(ret);
+            return Policy::wrapValue(std::move(ret));
         } else if constexpr (PolicyUsesErrorCodes<Policy>) {
             return Ret{this->wrapError()};
         } else {
