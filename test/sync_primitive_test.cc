@@ -281,6 +281,41 @@ CORRAL_TEST_CASE("value-nested-set-from-callback") {
     CATCH_CHECK(t.now() == 1ms);
 }
 
+CORRAL_TEST_CASE("value-changed-before-awaiter-suspends") {
+    // The value starts matching after the awaitable is created,
+    // but before it is awaited.
+    Value<int> v{0};
+    auto waiter = v.untilEquals(5);
+    v = 5;
+    bool resumed = false;
+    co_await anyOf(
+            [&]() -> Task<> {
+                CATCH_CHECK(co_await std::move(waiter) == 5);
+                resumed = true;
+            },
+            t.sleep(1ms));
+    CATCH_CHECK(resumed);
+}
+
+#if __cpp_exceptions
+CORRAL_TEST_CASE("value-throwing-predicate-before-awaiter-suspends") {
+    Value<int> v{0};
+    auto waiter = v.untilMatches([](int x) -> bool {
+        if (x != 0) {
+            throw std::runtime_error("test");
+        }
+        return false;
+    });
+    v = 5;
+
+    bool thrown = false;
+    try {
+        co_await std::move(waiter);
+    } catch (const std::runtime_error&) { thrown = true; }
+    CATCH_CHECK(thrown);
+}
+#endif
+
 CORRAL_TEST_CASE("value-predicate-cancels-awaiter") {
     // A predicate may cause other awaiters to be cancelled while the value
     // is being modified, including ones that have not been tested yet.
