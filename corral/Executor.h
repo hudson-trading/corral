@@ -187,6 +187,19 @@ class Executor {
     /// This function is reenterant.
     void drain() { drain(*ready_); }
 
+    /// Returns true if a callback submitted through runSoon() right now
+    /// would be queued behind the executor loop currently running on this
+    /// thread (either this executor's own loop, or that of another executor
+    /// for the same event loop, e.g. one owned by an UnsafeNursery),
+    /// as opposed to being run immediately.
+    bool wouldDefer() const noexcept {
+        if (running_ != nullptr || scheduled_ != nullptr) {
+            return true;
+        }
+        const Executor* cur = current();
+        return cur != nullptr && cur->eventLoopID_ == eventLoopID_;
+    }
+
     /// Arranges `c()` to be called on the next executor loop,
     /// but does *not* run the executor loop.
     ///

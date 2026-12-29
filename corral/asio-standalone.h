@@ -59,6 +59,10 @@ struct StandaloneAsioImpl {
         return asio::dispatch(std::forward<Args>(args)...);
     }
 
+    template <class... Args> static auto post(Args&&... args) {
+        return asio::post(std::forward<Args>(args)...);
+    }
+
     using error_code = std::error_code;
     using system_error = std::system_error;
 };

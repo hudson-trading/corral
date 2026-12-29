@@ -600,3 +600,64 @@ corral::Awaitable<ssize_t> auto asyncRead(int fd, void* buf, size_t len) {
 }
 ```
 
+
+## Thread affinity
+
+Corral assumes that asynchronous operations complete on the same thread
+on which they are initiated, and does not ensure thread-safety on its own.
+
+Some third-party libraries, however, can report completion on a different thread.
+One notable example is [gRPC](https://grpc.io/), whose (newer)
+[callback asynchronous client API](https://grpc.io/docs/languages/cpp/callback/#client)
+takes a callback lambda, but calls it on a thread spawned by gRPC internally;
+such a callback cannot resume any `std::coroutine_handle` handed out by corral.
+
+Corral offers some aid in taming such operations through `ThreadSafeHandle` class,
+which can be kept in the awaiter class instead of a plain `std::coroutine_handle`:
+
+```cpp
+class AsyncRead {
+    corral::ThreadSafeHandle handle_;
+
+  public:
+    void await_suspend(std::coroutine_handle<> handle) {
+        handle_ = handle;
+        async_read(fd_, buf_, len_, [this](ssize_t result) {
+            // this continuation may be called on any thread
+            result_ = result;
+            std::move(handle_).resume();
+        });
+    }
+};
+```
+
+`ThreadSafeHandle` can be assigned a plain `std::coroutine_handle`, and calling
+its `resume()` resumes the underlying handle on the thread where the assignment
+took place.
+
+Note that in order to use `ThreadSafeHandle` one needs to enter the corral universe
+through `corral::runThreaded()` rather than `run()`, and a specialization
+of `corral::ThreadNotification` must be available for the used event loop;
+see [Multithreading](multithreading.md) for details.
+
+Also note that `ThreadSafeHandle` requires pointer stability and therefore is immovable,
+so any awaiter holding one as a member variable needs to be constructed through `makeAwaitable()`,
+as shown [above](#movability-of-awaitables).
+
+!!! warning
+    If initiation and completion of an asynchronous operation happens on a different
+    thread, there is an inherent race between cancelling an in-flight operation
+    and completion thereof on a different thread. `ThreadSafeHandle` adds further
+    to this, since now cancellation may arrive _after_ the continuation callback
+    returns (but before resumption happens on the initiating thread).
+    Make sure that the underlying implementation correctly handles an attempt
+    to cancel an already completed operation, or safeguard against it yourself.
+
+`ThreadSafeHandle::resume()` may be called from the owning thread, in which case
+it will still delay resumption. The parent never resumes inline before the continuation
+labmda returns, so the parent coroutine may initiate follow-up async operations
+(or destroy things), which some libraries (like [c-ares](https://c-ares.org/))
+disallow doing from within completion callbacks.
+
+[`examples/grpc_ping.cc`](https://github.com/hudson-trading/corral/blob/master/examples/grpc_ping.cc)
+showcases using this for wrapping asynchronous gRPC interface to C++ awaitables.

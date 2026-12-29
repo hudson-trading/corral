@@ -30,7 +30,17 @@
 #include <ranges>
 #include <vector>
 
+#include "../corral/config.h"
 #include "config.h"
+
+// Standard headers pulled in by corral's threading support need to be
+// included before the min/max poisoning below, as they legitimately use
+// `max` (e.g. `std::counting_semaphore::max()`).
+#if CORRAL_HAS_MULTITHREADING
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#endif
 
 // Windows headers #define infamous min(a,b) and max(a,b) macros,
 // which break `std::max()` and `std::numeric_limits<T>::max()`,

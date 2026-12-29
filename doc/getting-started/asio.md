@@ -64,9 +64,9 @@ boost::asio::io_context io_context;
 corral::run(io_context, asyncMain());
 ```
 
-`ThreadNotification` is specialized as well, so a `corral::ThreadPool`
-can deliver its results to an `io_context`; see
-[Multithreading](../guides/multithreading.md).
+`ThreadNotification` is specialized as well, so `corral::Thread` and
+`corral::CpuThreadPool` can deliver messages and results to an `io_context`;
+see [Multithreading](../guides/multithreading.md).
 
 !!! warning
     Do not call `io_context.run()` from other threads on an `io_context` that has

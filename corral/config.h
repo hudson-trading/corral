@@ -52,16 +52,6 @@
     } while (0)
 #endif
 
-// Storage class specifier for thread-local variables; currently there is
-// only one, the currently running executor. May be replaced with 'static'
-// to save a tiny bit of overhead if your program will run corral tasks in
-// at most one thread. Note that even if you use threads, there is no
-// supported way to interact with the _same_ corral tasks from multiple
-// threads; each thread is expected to be its own parallel universe.
-#ifndef CORRAL_THREAD_LOCAL
-#define CORRAL_THREAD_LOCAL thread_local
-#endif
-
 // Users can provide their own logic to handle the case where an
 // UnsafeNursery is destroyed, or a corral::run()'s event loop stops,
 // before all tasks have exited. For example, this could
@@ -130,4 +120,26 @@ namespace detail {
 using DefaultErrorPolicy = Infallible;
 }
 } // namespace corral
+#endif
+
+
+/// Explicitly #define this to 0 to disable multithreading support in corral.
+#ifndef CORRAL_HAS_MULTITHREADING
+#ifdef __STDCPP_THREADS__
+#define CORRAL_HAS_MULTITHREADING 1
+#else
+#define CORRAL_HAS_MULTITHREADING 0
+#endif
+#endif
+
+// Storage class specifier for thread-local variables; currently there is
+// only one, the currently running executor. May be replaced with 'static'
+// to save a tiny bit of overhead if your program will run corral tasks in
+// at most one thread.
+#ifndef CORRAL_THREAD_LOCAL
+#if CORRAL_HAS_MULTITHREADING
+#define CORRAL_THREAD_LOCAL thread_local
+#else
+#define CORRAL_THREAD_LOCAL static
+#endif
 #endif

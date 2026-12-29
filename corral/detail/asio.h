@@ -279,7 +279,7 @@ template <class AsioImpl> struct AsioThreadNotificationImpl {
     void post(typename AsioImpl::io_context& io,
               void (*fn)(void*),
               void* arg) noexcept {
-        AsioImpl::dispatch(io, [fn, arg] { fn(arg); });
+        AsioImpl::post(io, [fn, arg] { fn(arg); });
     }
 };
 

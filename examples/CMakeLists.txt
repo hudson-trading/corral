@@ -58,6 +58,15 @@ if(NOT CXX_FLAGS_NO_EXCEPTIONS AND NOT CXX_FLAGS_NO_RTTI)
 
 endif()
 
+find_package(gRPC CONFIG QUIET)
+
+if(gRPC_FOUND AND NOT CXX_FLAGS_NO_EXCEPTIONS AND NOT CXX_FLAGS_NO_RTTI)
+  add_executable(grpc_ping grpc_ping.cc)
+  target_link_libraries(
+    grpc_ping PRIVATE corral "${CORRAL_BOOST_ASIO_LIB_NAME}" gRPC::grpc++
+  )
+endif()
+
 find_package(Qt6 COMPONENTS Core Network)
 
 if(${Qt6Core_FOUND})

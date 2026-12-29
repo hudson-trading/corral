@@ -33,5 +33,7 @@ The reference is split into the following pages:
   and friends
 * [Synchronization primitives](sync.md): `Event`, `ParkingLot`,
   `Semaphore`, `Shared`, `Value`, `Channel`
-* [Multithreading support](threads.md): `ThreadPool`, `ThreadNotification`
+* [Multithreading support](threads.md): `runThreaded()`, `Thread`,
+  `ThreadBarrier`, `ThreadPtr`, `CancelToken`, `CpuThreadPool`,
+  `ThreadNotification`
 * [Introspection and Executor](lowlevel.md)

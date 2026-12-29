@@ -34,67 +34,6 @@ using namespace corral::testing;
 using namespace std::chrono_literals;
 using corral::detail::ScopeGuard;
 
-// A small makeshift equivalent for `std::expected<T, int /*errno*/>`.
-struct MyError {
-    int err;
-    bool operator==(const MyError& rhs) const = default;
-    friend std::ostream& operator<<(std::ostream& os, const MyError& e) {
-        return os << "ERR#" << e.err;
-    }
-};
-template <class T = void> class MyResult;
-template <class T> class MyResult {
-  public:
-    explicit(false) MyResult(T t) : held_(std::forward<T>(t)) {}
-    explicit(false) MyResult(MyError e) : held_(e) {}
-    explicit operator bool() const { return held_.index() == 0; }
-    MyError error() const { return std::get<1>(held_); }
-    bool operator==(const MyResult& other) const = default;
-    T& operator*() & {
-        CATCH_REQUIRE(!!*this);
-        return std::get<0>(held_);
-    }
-    T&& operator*() && {
-        CATCH_REQUIRE(!!*this);
-        return std::get<0>(std::move(held_));
-    }
-
-  private:
-    std::variant<T, MyError> held_;
-};
-template <> class MyResult<void> {
-  public:
-    constexpr MyResult() : err_(0) {}
-    explicit(false) MyResult(MyError e) : err_(e.err) {}
-    explicit operator bool() const { return err_ == 0; }
-    MyError error() const { return MyError{err_}; }
-    bool operator==(const MyResult& other) const = default;
-    void operator*() const { CATCH_CHECK(!!*this); }
-
-  private:
-    int err_;
-};
-static constexpr const MyResult<void> OK = {};
-
-// An error policy winding MyError/MyResult to corral.
-struct MyErrorPolicy {
-    using ErrorType = MyError;
-    static MyError fromCurrentException() { CORRAL_ASSERT_UNREACHABLE(); }
-    static MyError unwrapError(const auto& v) {
-        return v ? MyError{} : v.error();
-    }
-    static bool hasError(MyError e) { return e.err != 0; }
-    template <class T> static auto unwrapValue(T v) { return *v; }
-    template <class T> static MyResult<T> wrapValue(T t) {
-        return std::forward<T>(t);
-    }
-    static MyResult<void> wrapValue() { return OK; }
-    static MyError wrapError(MyError e) { return e; }
-    static void terminateBy(MyError e) {
-        fprintf(stderr, "%s\n", strerror(e.err));
-        std::terminate();
-    }
-};
 
 static_assert(corral::ApplicableErrorPolicy<MyErrorPolicy, MyResult<void>>);
 static_assert(corral::ApplicableErrorPolicy<MyErrorPolicy, MyResult<int>>);

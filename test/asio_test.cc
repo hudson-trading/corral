@@ -24,33 +24,15 @@
 // SPDX-License-Identifier: MIT
 
 #define CATCH_CONFIG_MAIN
-#include <type_traits>
-
-#include "../corral/ThreadPool.h"
 #include "config.h"
 
-static_assert(!std::is_copy_constructible_v<corral::ThreadPool>);
-static_assert(!std::is_copy_assignable_v<corral::ThreadPool>);
-
 #if __cpp_exceptions
-
 #include <chrono>
 #include <functional>
 
-#include <boost/asio.hpp>
 #include <boost/beast.hpp>
 
-#include "../corral/asio.h"
-
-#ifdef ASIO_STANDALONE
-#include <asio.hpp>
-
-#include "../corral/asio-standalone.h"
-#define CORRAL_ASIOS                                                           \
-    corral::detail::BoostAsioImpl, corral::detail::StandaloneAsioImpl
-#else
-#define CORRAL_ASIOS corral::detail::BoostAsioImpl
-#endif
+#include "asio.h"
 
 #if defined(CORRAL_HAVE_OPENSSL)
 #include <boost/asio/ssl.hpp>
@@ -59,29 +41,6 @@ static_assert(!std::is_copy_assignable_v<corral::ThreadPool>);
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 #endif
-
-#include "../corral/corral.h"
-#include "helpers.h"
-
-#define CORRAL_BOOST_ASIO_TEST_CASE(...)                                       \
-    CORRAL_TEST_CASE_IMPL(boost::asio::io_context, io, __VA_ARGS__)
-
-
-#define CORRAL_MULTI_ASIO_TEST_CASE(name, tags)                                \
-    CORRAL_MULTI_ASIO_TEST_CASE_IMPL_1(__COUNTER__, name, tags)
-#define CORRAL_MULTI_ASIO_TEST_CASE_IMPL_1(counter, name, tags)                \
-    CORRAL_MULTI_ASIO_TEST_CASE_IMPL_2(counter, name, tags)
-#define CORRAL_MULTI_ASIO_TEST_CASE_IMPL_2(counter, name, tags)                \
-    template <class Asio>                                                      \
-    static ::corral::Task<void> test_body_##counter(                           \
-            typename Asio::io_context&);                                       \
-    CATCH_TEMPLATE_TEST_CASE(name, tags, CORRAL_ASIOS) {                       \
-        typename TestType::io_context io;                                      \
-        corral::run(io, test_body_##counter<TestType>(io));                    \
-    }                                                                          \
-    template <class Asio>                                                      \
-    static ::corral::Task<void> test_body_##counter(                           \
-            typename Asio::io_context& io)
 
 
 namespace {
@@ -137,172 +96,6 @@ CORRAL_BOOST_ASIO_TEST_CASE("asio-socket-smoke", "[asio]") {
             });
 }
 
-CORRAL_BOOST_ASIO_TEST_CASE("asio-thread-pool", "[asio]") {
-    corral::ThreadPool tp(io, 2);
-
-    CATCH_SECTION("smoke-void") {
-        std::atomic<bool> called = false;
-        co_await tp.run([&] { called.store(true); });
-        CATCH_CHECK(called.load());
-    }
-
-    CATCH_SECTION("smoke-value") {
-        auto tid = co_await tp.run([] { return std::this_thread::get_id(); });
-        CATCH_CHECK(tid != std::this_thread::get_id());
-    }
-
-    CATCH_SECTION("reference") {
-        int x = 0;
-        int& y = co_await tp.run([&x]() -> int& { return x; });
-        CATCH_CHECK(&x == &y);
-
-        int&& ry = co_await tp.run([&x]() -> int&& { return std::move(x); });
-        CATCH_CHECK(&x == &ry);
-    }
-
-    CATCH_SECTION("exception") {
-        CATCH_CHECK_THROWS_WITH(
-                co_await tp.run([] { throw std::runtime_error("boo!"); }),
-                Catch::Equals("boo!"));
-    }
-
-    CATCH_SECTION("cancellation-confirmed") {
-        std::atomic<bool> confirmed{false};
-        auto body = [&]() -> corral::Task<> {
-            co_await tp.run([&](corral::ThreadPool::CancelToken cancelled) {
-                while (!cancelled) {}
-                confirmed = true;
-            });
-            CATCH_CHECK(!"should never reach here");
-        };
-        co_await corral::anyOf(body, corral::sleepFor(io, 1ms));
-        CATCH_CHECK(confirmed.load());
-    }
-
-    CATCH_SECTION("cancellation-unconfirmed") {
-        std::atomic<bool> cancelled{false};
-        auto body = [&]() -> corral::Task<int> {
-            int ret = co_await tp.run([&](corral::ThreadPool::CancelToken) {
-                while (!cancelled.load(std::memory_order_relaxed)) {}
-                return 42;
-            });
-            // Cancel token was not consumed, so this line should get executed
-            co_return ret;
-        };
-
-        auto [ret, _] = co_await corral::anyOf(body, [&]() -> corral::Task<> {
-            co_await corral::sleepFor(io, 1ms);
-            cancelled = true;
-        });
-        CATCH_CHECK(ret == 42);
-    }
-
-    CATCH_SECTION("early-cancellation") {
-        std::atomic<bool> called{false};
-        co_await anyOf(std::suspend_never{}, tp.run([&] { called = true; }));
-        CATCH_CHECK(!called.load());
-    }
-}
-
-// A thread pool with zero threads runs tasks inline.
-CORRAL_BOOST_ASIO_TEST_CASE("asio-degenerate-thread-pool", "[asio]") {
-    corral::ThreadPool tp(io, 0);
-
-    CATCH_SECTION("smoke-void") {
-        bool called = false;
-        co_await tp.run([&] { called = true; });
-        CATCH_CHECK(called);
-    }
-
-    CATCH_SECTION("smoke-value") {
-        auto tid = co_await tp.run([] { return std::this_thread::get_id(); });
-        CATCH_CHECK(tid == std::this_thread::get_id());
-    }
-
-    CATCH_SECTION("reference") {
-        int x = 0;
-        int& y = co_await tp.run([&x]() -> int& { return x; });
-        CATCH_CHECK(&x == &y);
-
-        int&& ry = co_await tp.run([&x]() -> int&& { return std::move(x); });
-        CATCH_CHECK(&x == &ry);
-    }
-
-    CATCH_SECTION("exception") {
-        CATCH_CHECK_THROWS_WITH(
-                co_await tp.run([] { throw std::runtime_error("boo!"); }),
-                Catch::Equals("boo!"));
-    }
-
-    CATCH_SECTION("early-cancellation") {
-        std::atomic<bool> called{false};
-        co_await anyOf(std::suspend_never{}, tp.run([&] { called = true; }));
-        CATCH_CHECK(!called.load());
-    }
-}
-
-CORRAL_BOOST_ASIO_TEST_CASE("asio-thread-pool-stress", "[asio]") {
-    corral::ThreadPool tp(io, 8);
-    auto work = [](int length) {
-        static std::atomic<uint32_t> threadID{0};
-        static thread_local std::mt19937 rng{++threadID};
-        double cutoff = 1.0 / length;
-        uint64_t c = 0;
-        while (std::generate_canonical<double, 32>(rng) > cutoff) {
-            ++c;
-        }
-        return c;
-    };
-    auto runStress = [&](int length, int count) -> corral::Task<uint64_t> {
-        uint64_t ret = 0;
-        corral::Semaphore sem{1000};
-        CORRAL_WITH_NURSERY(n) {
-            while (count--) {
-                n.start([&sem, &ret, &work, &tp, length]() -> corral::Task<> {
-                    auto lk = co_await sem.lock(); // limit concurrency
-                    ret += co_await tp.run(work, length);
-                });
-            }
-            co_return corral::join;
-        };
-        co_return ret;
-    };
-
-    CATCH_SECTION("short-tasks") {
-        // These tasks run around 1us each
-        co_await runStress(500, 100000);
-    }
-    CATCH_SECTION("long-tasks") {
-        // These run around 100us each
-        co_await runStress(50000, 1000);
-    }
-}
-
-// Destroy the pool once all its tasks have completed, but keep the event
-// loop running afterwards. Any completion notification still queued in the
-// event loop at that point would be delivered to a dead pool (which ASan
-// reports as heap-use-after-free). Repeated a few times to make the race
-// likely to happen in each run.
-CORRAL_BOOST_ASIO_TEST_CASE("cpu-thread-pool-destroy-then-keep-running") {
-    for (int rep = 0; rep < 20; ++rep) {
-        uint64_t ret = 0;
-        {
-            corral::ThreadPool tp(io, 8);
-            corral::Semaphore sem{1000};
-            CORRAL_WITH_NURSERY(n) {
-                for (int count = 0; count < 20000; ++count) {
-                    n.start([&sem, &ret, &tp]() -> corral::Task<> {
-                        auto lk = co_await sem.lock();
-                        ret += co_await tp.run([] { return uint64_t(1); });
-                    });
-                }
-                co_return corral::join;
-            };
-        }
-        CATCH_CHECK(ret == 20000);
-        co_await corral::sleepFor(io, 5ms);
-    }
-}
 
 struct dynamic_buffer_init {
     template <typename CompletionHandler, typename DynamicBuffer>

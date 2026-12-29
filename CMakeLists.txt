@@ -117,7 +117,10 @@ if(NOT ${SKIP_TESTS})
       set(CORRAL_BOOST_ASIO_LIB_NAME "Boost::boost")
     endif()
 
-    add_executable(corral_asio_test test/asio_test.cc test/config.h test/config.h)
+    add_executable(
+      corral_asio_test test/asio_test.cc test/thread_test.cc test/asio.h
+      test/config.h test/helpers.h
+    )
     target_link_libraries(corral_asio_test PRIVATE corral Catch2::Catch2 ${CORRAL_BOOST_ASIO_LIB_NAME})
 
     if("${CORRAL_TEST_RUNNER}" STREQUAL "")

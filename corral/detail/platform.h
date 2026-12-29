@@ -57,6 +57,31 @@
 #define CORRAL_NO_UNIQUE_ADDR [[no_unique_address]]
 #endif
 
+#if defined(__SANITIZE_THREAD__)
+#define CORRAL_TSAN 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define CORRAL_TSAN 1
+#endif
+#endif
+
+#ifdef CORRAL_TSAN
+#include <sanitizer/tsan_interface.h>
+#define CORRAL_TSAN_ACQUIRE(x) __tsan_acquire(x)
+#define CORRAL_TSAN_RELEASE(x) __tsan_release(x)
+#else
+#define CORRAL_TSAN_ACQUIRE(x)
+#define CORRAL_TSAN_RELEASE(x)
+#endif
+
+
+#if !defined(_WIN32) && __has_include(<unistd.h>)
+#include <unistd.h>
+#ifdef _POSIX_VERSION
+#define CORRAL_POSIX 1
+#endif
+#endif
+
 
 namespace corral::detail {
 #if __cpp_exceptions

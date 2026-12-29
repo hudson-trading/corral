@@ -60,6 +60,10 @@ struct BoostAsioImpl {
         return boost::asio::dispatch(std::forward<Args>(args)...);
     }
 
+    template <class... Args> static auto post(Args&&... args) {
+        return boost::asio::post(std::forward<Args>(args)...);
+    }
+
     using error_code = boost::system::error_code;
     using system_error = boost::system::system_error;
 };

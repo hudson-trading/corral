@@ -44,7 +44,7 @@ template <class T> class Value {
     template <class Fn> class UntilMatches;
     template <class Fn> class UntilChanged;
 
-    template <class Fn> class Comparison;
+    template <class Fn> class Predicate;
 
   public:
     Value() = default;
@@ -108,7 +108,7 @@ template <class T> class Value {
         });
     }
 
-    // Shorthands for comparison operations.
+    // Shorthands for constructing predicates.
     // Each of these yields an object which is convertible to bool,
     // but also can yield an awaitable through a friend `until()` function:
     //
@@ -118,30 +118,31 @@ template <class T> class Value {
     //
     // Note that unlike `untilMatches()` above, such awaitables do not yield
     // the value which triggered the resumption.
-#define CORRAL_DEFINE_COMPARISON_OP(op)                                        \
+#define CORRAL_DEFINE_PREDICATE(op)                                            \
     template <class U>                                                         \
         requires(requires(const T t, const U u) {                              \
             { t op u } -> std::convertible_to<bool>;                           \
         })                                                                     \
     auto operator op(U&& u) {                                                  \
-        return makeComparison([u](const T& t) { return t op u; });             \
+        return makePredicate([u](const T& t) { return t op u; });              \
     }                                                                          \
                                                                                \
     template <class U>                                                         \
         requires(requires(const T t, const U u) {                              \
             { t op u } -> std::convertible_to<bool>;                           \
         })                                                                     \
-    bool operator op(U&& u) const {                                            \
+    auto operator op(U&& u) const {                                            \
         return value_ op std::forward<U>(u);                                   \
     }
 
-    CORRAL_DEFINE_COMPARISON_OP(==)
-    CORRAL_DEFINE_COMPARISON_OP(!=)
-    CORRAL_DEFINE_COMPARISON_OP(<)
-    CORRAL_DEFINE_COMPARISON_OP(<=)
-    CORRAL_DEFINE_COMPARISON_OP(>)
-    CORRAL_DEFINE_COMPARISON_OP(>=)
-#undef CORRAL_DEFINE_COMPARISON_OP
+    CORRAL_DEFINE_PREDICATE(==)
+    CORRAL_DEFINE_PREDICATE(!=)
+    CORRAL_DEFINE_PREDICATE(<)
+    CORRAL_DEFINE_PREDICATE(<=)
+    CORRAL_DEFINE_PREDICATE(>)
+    CORRAL_DEFINE_PREDICATE(>=)
+    CORRAL_DEFINE_PREDICATE(&)
+#undef CORRAL_DEFINE_PREDICATE
 
     template <class U>
         requires(requires(const T t, const U u) { t <=> u; })
@@ -152,7 +153,7 @@ template <class T> class Value {
     auto operator!()
         requires(requires(const T t) { !t; })
     {
-        return makeComparison([](const T& t) { return !t; });
+        return makePredicate([](const T& t) { return !t; });
     }
 
     bool operator!() const
@@ -165,7 +166,7 @@ template <class T> class Value {
     auto isTrue()
         requires(requires(const T t) { bool(t); })
     {
-        return makeComparison([](const T& t) { return bool(t); });
+        return makePredicate([](const T& t) { return bool(t); });
     }
     bool isTrue() const
         requires(requires(const T t) { bool(t); })
@@ -233,10 +234,10 @@ template <class T> class Value {
 #undef CORRAL_DEFINE_ARITHMETIC_OP
 
   private:
-    template <class Fn> Comparison<Fn> makeComparison(Fn&& fn) {
-        // gcc-14 fails to CTAD Comparison signature here,
+    template <class Fn> Predicate<Fn> makePredicate(Fn&& fn) {
+        // gcc-14 fails to CTAD Predicate signature here,
         // so wrap its construction into a helper function.
-        return Comparison<Fn>(*this, std::forward<Fn>(fn));
+        return Predicate<Fn>(*this, std::forward<Fn>(fn));
     }
 
   private:
@@ -335,7 +336,7 @@ class Value<T>::UntilMatches : public AwaiterBase {
     std::optional<T> result_;
 };
 
-template <class T> template <class Fn> class Value<T>::Comparison {
+template <class T> template <class Fn> class Value<T>::Predicate {
     class Awaiter : public AwaiterBase {
       public:
         Awaiter(Value& cond, Fn fn) : AwaiterBase(cond), fn_(std::move(fn)) {}
@@ -351,17 +352,19 @@ template <class T> template <class Fn> class Value<T>::Comparison {
         Fn fn_;
     };
 
+    using Ret = std::invoke_result_t<Fn, const T&>;
+
   public:
-    Comparison(Value& cond, Fn fn) : cond_(cond), fn_(std::move(fn)) {}
+    Predicate(Value& cond, Fn fn) : cond_(cond), fn_(std::move(fn)) {}
 
-    operator bool() const noexcept { return fn_(cond_.value_); }
+    operator Ret() const noexcept { return fn_(cond_.value_); }
 
-    friend Awaiter until(Comparison&& self) {
+    friend Awaiter until(Predicate&& self) {
         return Awaiter(self.cond_, std::move(self.fn_));
     }
 
     auto operator!() {
-        return cond_.makeComparison([fn = fn_](const T& v) { return !fn(v); });
+        return cond_.makePredicate([fn = fn_](const T& v) { return !fn(v); });
     }
 
   private:

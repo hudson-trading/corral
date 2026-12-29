@@ -334,7 +334,7 @@ class MuxHelper : public ProxyFrame {
     }
 
     void reportResult() {
-        typename Policy::ErrorType err;
+        typename Policy::ErrorType err{};
 #if __cpp_exceptions
         try {
 #endif

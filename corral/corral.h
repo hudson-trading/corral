@@ -26,22 +26,24 @@
 #pragma once
 
 // Basic functionality
-#include "Executor.h"
-#include "Nursery.h"
-#include "Shared.h"
-#include "Task.h"
-#include "concepts.h"
-#include "run.h"
-#include "utility.h"
-#include "wait.h"
+#include "Executor.h" // IWYU pragma: export
+#include "Nursery.h"  // IWYU pragma: export
+#include "Shared.h"   // IWYU pragma: export
+#include "Task.h"     // IWYU pragma: export
+#include "concepts.h" // IWYU pragma: export
+#include "run.h"      // IWYU pragma: export
+#include "utility.h"  // IWYU pragma: export
+#include "wait.h"     // IWYU pragma: export
 
 // Synchronization primitives
-#include "CBPortal.h"
-#include "Channel.h"
-#include "Event.h"
-#include "ParkingLot.h"
-#include "Semaphore.h"
-#include "Value.h"
+#include "CBPortal.h"   // IWYU pragma: export
+#include "Channel.h"    // IWYU pragma: export
+#include "Event.h"      // IWYU pragma: export
+#include "ParkingLot.h" // IWYU pragma: export
+#include "Semaphore.h"  // IWYU pragma: export
+#include "Value.h"      // IWYU pragma: export
 
-// Miscellanea
-#include "DegenerateThreadPool.h"
+// Threading support
+#include "CpuThreadPool.h"           // IWYU pragma: export
+#include "DegenerateCpuThreadPool.h" // IWYU pragma: export
+#include "Thread.h"                  // IWYU pragma: export

@@ -32,13 +32,6 @@ find a lot here that looks familiar. A few of corral's design goals are:
   using callbacks — so people could onboard gradually, one small piece
   at a time, getting benefit from these small pieces immediately.
 
-Corral focuses on **single-threaded** applications because this results in
-a simpler design, less overhead, and easier reasoning about
-concurrency hazards. (In a single-threaded environment with
-cooperative multitasking, you know that you have exclusive access to
-all state in between `co_await` points.)  Multiple threads can each
-run their own "corral universe", as long as tasks that belong to
-different threads do not interact with each other.
 
 ## Motivating example
 
