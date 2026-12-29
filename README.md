@@ -3,8 +3,8 @@
 ## Purpose
 
 Corral is a C++ concurrency library that implements cooperative
-single-threaded multitasking using C++20 coroutines. Its design is
-based on our experience using coroutines to support asynchronous I/O in
+multitasking using C++20 coroutines. Its design is based
+on our experience using coroutines to support asynchronous I/O in
 real-world production code. Users familiar with the
 [Trio](https://github.com/python-trio/trio) library for Python will
 find a lot here that looks familiar. A few of corral's design goals are:
