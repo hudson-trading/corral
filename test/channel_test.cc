@@ -210,7 +210,7 @@ CORRAL_TEST_CASE("bounded-channel-close") {
 //
 
 struct ThrowingMoveOnly {
-    explicit ThrowingMoveOnly(int value) : value(value) {}
+    explicit ThrowingMoveOnly(int v) : value(v) {}
 
     ThrowingMoveOnly(const ThrowingMoveOnly&) = delete;
     ThrowingMoveOnly(ThrowingMoveOnly&& other) noexcept(false)
