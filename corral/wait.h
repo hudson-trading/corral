@@ -95,7 +95,7 @@ Awaitable auto allOf(Ts&&... awaitables) {
 
 /// Same as above, but for variable-length ranges of awaitables.
 /// Returns a vector<R>.
-template <class Policy = detail::DefaultErrorPolicy, AwaitableRange<> Range>
+template <class Policy = detail::Unspecified, AwaitableRange<> Range>
 Awaitable auto allOf(Range&& range) {
     using T = decltype(*std::begin(range));
     return makeAwaitable<
@@ -115,7 +115,7 @@ Awaitable auto allOf(Range&& range) {
 /// Upon cancellation, proxies cancellation to all of the awaitables;
 /// if some of them complete before cancellation and others get cancelled,
 /// may return a partial result. Hence returns a std::tuple<Optional<R>...>.
-template <class Policy = detail::DefaultErrorPolicy, Awaitable... Ts>
+template <class Policy = detail::Unspecified, Awaitable... Ts>
 Awaitable auto mostOf(Ts&&... awaitables) {
     return makeAwaitable<detail::MostOf<detail::ChooseErrorPolicyForAwaitables<
                                                 Policy, Ts...>,
@@ -124,7 +124,7 @@ Awaitable auto mostOf(Ts&&... awaitables) {
 }
 
 /// Same as above, but for variable-length ranges of awaitables.
-template <class Policy = detail::DefaultErrorPolicy, AwaitableRange<> Range>
+template <class Policy = detail::Unspecified, AwaitableRange<> Range>
 Awaitable auto mostOf(Range&& range) {
     using T = decltype(*std::begin(range));
     return makeAwaitable<

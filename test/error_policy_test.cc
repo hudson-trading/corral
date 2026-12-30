@@ -310,6 +310,50 @@ CORRAL_TEST_CASE("errp-allof-error") {
     CATCH_CHECK(r == MyError{EINVAL});
 }
 
+// Error policy deduction applies to all combiner flavors, including
+// mostOf() and the range-based overloads.
+CORRAL_TEST_CASE("errp-deduction-all-combiners") {
+    auto ok = [&](int v) -> Task<MyResult<int>> {
+        co_await t.sleep(1ms);
+        co_return v;
+    };
+    auto fail = [&]() -> Task<MyResult<int>> {
+        co_await t.sleep(2ms);
+        co_return MyError{EINVAL};
+    };
+
+    CATCH_SECTION("mostof") {
+        MyResult<std::tuple<std::optional<int>, std::optional<int>>> r =
+                co_await mostOf(ok(1), fail());
+        CATCH_CHECK(r == MyError{EINVAL});
+    }
+
+    CATCH_SECTION("anyof-range") {
+        std::vector<Task<MyResult<int>>> tasks;
+        tasks.push_back(ok(1));
+        tasks.push_back(ok(2));
+        MyResult<std::vector<std::optional<int>>> r = co_await anyOf(tasks);
+        CATCH_REQUIRE(r);
+        CATCH_CHECK(*(*r)[0] == 1);
+    }
+
+    CATCH_SECTION("allof-range") {
+        std::vector<Task<MyResult<int>>> tasks;
+        tasks.push_back(ok(1));
+        tasks.push_back(fail());
+        MyResult<std::vector<int>> r = co_await allOf(tasks);
+        CATCH_CHECK(r == MyError{EINVAL});
+    }
+
+    CATCH_SECTION("mostof-range") {
+        std::vector<Task<MyResult<int>>> tasks;
+        tasks.push_back(ok(1));
+        tasks.push_back(fail());
+        MyResult<std::vector<std::optional<int>>> r = co_await mostOf(tasks);
+        CATCH_CHECK(r == MyError{EINVAL});
+    }
+}
+
 CORRAL_TEST_CASE("co_try") {
     auto makeValue = [](int x) -> MyResult<int> {
         if (x < 0) {
