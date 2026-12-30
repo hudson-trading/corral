@@ -465,6 +465,18 @@ CORRAL_BOOST_ASIO_TEST_CASE("thread-nonasync-cancel") {
     CATCH_CHECK(!done);
 }
 
+/// Early-cancellation of non-asynchronous Thread::call() also works.
+CORRAL_BOOST_ASIO_TEST_CASE("thread-nonasync-early-cancel") {
+    Thread th;
+    CORRAL_WITH_NURSERY(n) {
+        n.cancel();
+        co_await th.call([&](corral::CancelToken cxld) {
+            CATCH_CHECK(static_cast<bool>(cxld));
+        });
+        co_return corral::join;
+    };
+}
+
 
 CORRAL_BOOST_ASIO_TEST_CASE("thread-stress") {
     static constexpr int SubmissionCount = 10000;

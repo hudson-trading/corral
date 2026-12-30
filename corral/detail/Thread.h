@@ -848,7 +848,10 @@ class ThreadDetail::SyncMessage : public ThreadDetail::Message,
 
     Ret await_resume() { return std::move(ret_).value(); }
 
-    bool await_early_cancel() noexcept { return false; }
+    bool await_early_cancel() noexcept {
+        cancelState_.store(CancelState::Requested, std::memory_order_release);
+        return false;
+    }
 
     bool await_cancel(Handle) noexcept {
         cancelState_.store(CancelState::Requested, std::memory_order_release);
