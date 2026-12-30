@@ -159,6 +159,36 @@ CORRAL_TEST_CASE("errp-nursery-fail-body") {
     CATCH_CHECK(ret == MyError{EPROTO});
 }
 
+// The nursery block may return the policy's wrapped type, just like
+// a task submitted to the nursery.
+CORRAL_TEST_CASE("errp-nursery-body-wrapped") {
+    CATCH_SECTION("error") {
+        MyResult<> ret = WITH_MY_NURSERY(n) {
+            n.start([&]() -> Task<MyResult<>> {
+                co_await t.sleep(5ms);
+                co_return OK;
+            });
+            co_await t.sleep(1ms);
+            co_return MyResult<>(MyError{EPROTO}); // cancels the child
+        };
+        CATCH_CHECK(t.now() == 1ms);
+        CATCH_CHECK(ret == MyError{EPROTO});
+    }
+
+    CATCH_SECTION("success") {
+        MyResult<> ret = WITH_MY_NURSERY(n) {
+            n.start([&]() -> Task<MyResult<>> {
+                co_await t.sleep(5ms);
+                co_return OK;
+            });
+            co_await t.sleep(1ms);
+            co_return OK; // same as `corral::join`
+        };
+        CATCH_CHECK(t.now() == 5ms);
+        CATCH_CHECK(ret == OK);
+    }
+}
+
 CORRAL_TEST_CASE("errp-nursery-imm-fail-sibling") {
     // `nursery-imm-fail-sibling` test rewritten for custom policies
     StageChecker stage;

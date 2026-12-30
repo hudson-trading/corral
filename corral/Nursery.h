@@ -50,10 +50,15 @@ struct CancelTag {
     explicit constexpr CancelTag(TagCtor) {}
 };
 
+/// What the body of a nursery block may `co_return`: `corral::join`,
+/// `corral::cancel`, or (for error policies using error codes rather than
+/// exceptions) the policy's wrapped type for `void` -- i.e. the same thing
+/// a task submitted to the nursery would return (e.g. `std::unexpected(e)`
+/// for an `std::expected`-based policy, or `absl::Status`).
 template <class Policy>
 using NurseryBodyRetval = std::conditional_t<
         PolicyUsesErrorCodes<Policy>,
-        std::variant<typename Policy::ErrorType, JoinTag, CancelTag>,
+        std::variant<PolicyReturnTypeFor<Policy, void>, JoinTag, CancelTag>,
         std::variant<JoinTag, CancelTag>>;
 
 class TaskStartedTag {
@@ -182,7 +187,7 @@ class BasicNursery
     /// A nursery construction macro.
 #define CORRAL_WITH_BASIC_NURSERY(PolicyT, argname)                            \
     co_yield ::corral::BasicNursery<PolicyT>::Factory{} %                      \
-            [&](::corral::BasicNursery<PolicyT> & argname)                     \
+            [&](::corral::BasicNursery<PolicyT>& argname)                      \
                     ->::corral::Task<                                          \
                             ::corral::detail::NurseryBodyRetval<PolicyT>>
 
@@ -538,7 +543,7 @@ class NurseryStartAwaiter
 
     void markStarted(detail::InhabitedType<Ret> ret) override {
         if constexpr (!std::is_same_v<Ret, void>) {
-            result_.storeValue(Policy::wrapValue(std::move(ret)));
+            result_.storeValue(Policy::wrapValue(std::forward<Ret>(ret)));
         } else if constexpr (!detail::PolicyUsesErrorCodes<Policy>) {
             result_.storeValue(detail::Void{});
         } else {
@@ -1180,8 +1185,12 @@ class BasicNursery<Policy>::Scope
         } else if (std::holds_alternative<detail::CancelTag>(retval)) {
             nursery_.cancel();
         } else if constexpr (detail::PolicyUsesErrorCodes<Policy>) {
-            nursery_.storeError(
-                    std::get<typename Policy::ErrorType>(std::move(retval)));
+            using Wrapped = detail::PolicyReturnTypeFor<Policy, void>;
+            auto err = Policy::unwrapError(std::get<Wrapped>(retval));
+            if (Policy::hasError(err)) {
+                nursery_.storeError(std::move(err));
+            }
+            // A successful wrapped value is treated like `join`.
         } else {
             CORRAL_ASSERT_UNREACHABLE();
         }
