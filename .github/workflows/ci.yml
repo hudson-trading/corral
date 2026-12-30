@@ -18,6 +18,7 @@ jobs:
           - gcc-14
           - gcc-noexcept
           - gcc-standalone-asio
+          - gcc-debug
           - clang-15
           - clang-16
           - clang-18-sanitizers
@@ -53,6 +54,15 @@ jobs:
             cc: gcc-14
             cxx: g++-14
             cxxflags: -DASIO_STANDALONE
+
+          # Enables corral's awaiter state machine checks, which catch
+          # protocol violations (e.g. an awaiter destroyed without being
+          # resumed) that otherwise go unnoticed.
+          - variant: gcc-debug
+            deps: g++-14 libssl-dev qt6-base-dev libgrpc++-dev protobuf-compiler-grpc
+            cc: gcc-14
+            cxx: g++-14
+            cxxflags: -DCORRAL_AWAITABLE_STATE_DEBUG
 
           - variant: clang-15
             deps: >

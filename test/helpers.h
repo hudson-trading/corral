@@ -28,6 +28,7 @@
 #include <functional>
 #include <string>
 
+#ifndef CORRAL_TEST_CASE_IMPL
 #define CORRAL_TEST_CASE_IMPL(EventLoopType, eventLoopArg, ...)                \
     CORRAL_TEST_CASE_IMPL_1(__COUNTER__, EventLoopType, eventLoopArg,          \
                             __VA_ARGS__)
@@ -40,7 +41,7 @@
         corral::run(eventLoop, test_body_##counter(eventLoop));                \
     }                                                                          \
     static ::corral::Task<void> test_body_##counter(EventLoopType& eventLoopArg)
-
+#endif
 
 namespace corral::testing {
 

@@ -227,7 +227,8 @@ CORRAL_TEST_CASE("value-lvalue-predicates") {
 
     co_await allOf(
             [&]() -> Task<> {
-                CATCH_CHECK(co_await v.untilMatches(matchesOne) == 1);
+                int r = co_await v.untilMatches(matchesOne);
+                CATCH_CHECK(r == 1);
                 auto [from, to] = co_await v.untilChanged(changesFromOneToTwo);
                 CATCH_CHECK(from == 1);
                 CATCH_CHECK(to == 2);
