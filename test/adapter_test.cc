@@ -627,14 +627,16 @@ CORRAL_TEST_CASE("try-exc-catch-cancel") {
     // If the coroutine is cancelled in the catch clause,
     // the exception should not be rethrown out of the whole try-catch block.
     StageChecker stage;
-    CORRAL_WITH_NURSERY(n) {
-        n.start([&]() -> Task<> {
-            co_await t.sleep(3ms);
-            stage.require(2);
-            n.cancel();
-        });
+    // Each section cancels its nursery, so each needs its own: cancelling a
+    // shared one would end the test body before Catch reached the next one.
+    CATCH_SECTION("without-finally") {
+        CORRAL_WITH_NURSERY(n) {
+            n.start([&]() -> Task<> {
+                co_await t.sleep(3ms);
+                stage.require(2);
+                n.cancel();
+            });
 
-        CATCH_SECTION("without-finally") {
             auto g4 = stage.requireOnExit(4);
             CORRAL_TRY {
                 co_await t.sleep(1ms);
@@ -648,9 +650,19 @@ CORRAL_TEST_CASE("try-exc-catch-cancel") {
                 co_await t.sleep(10ms); // cancellation happens here
                 CORRAL_ASSERT_UNREACHABLE();
             };
-        }
 
-        CATCH_SECTION("with-finally") {
+            CORRAL_ASSERT_UNREACHABLE();
+        };
+    }
+
+    CATCH_SECTION("with-finally") {
+        CORRAL_WITH_NURSERY(n) {
+            n.start([&]() -> Task<> {
+                co_await t.sleep(3ms);
+                stage.require(2);
+                n.cancel();
+            });
+
             auto g6 = stage.requireOnExit(6);
             CORRAL_TRY {
                 co_await t.sleep(1ms);
@@ -669,10 +681,10 @@ CORRAL_TEST_CASE("try-exc-catch-cancel") {
                 co_await t.sleep(3ms);
                 stage.require(5);
             };
-        }
 
-        CORRAL_ASSERT_UNREACHABLE();
-    };
+            CORRAL_ASSERT_UNREACHABLE();
+        };
+    }
 }
 
 CORRAL_TEST_CASE("try-exc-finally-cancel") {

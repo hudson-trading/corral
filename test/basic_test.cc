@@ -234,12 +234,6 @@ CORRAL_TEST_CASE("no-cancel") {
     auto task = [&]() -> Task<> {
         co_await t.sleep(5ms, uninterruptible);
 
-        CATCH_SECTION("next-cancellable") {
-            resumed = true;
-            co_await yield;
-            CATCH_CHECK(!"should not reach here");
-        }
-
         CATCH_SECTION("next-noncancellable") {
             co_await t.sleep(0ms, uninterruptible);
             resumed = true;
@@ -261,6 +255,14 @@ CORRAL_TEST_CASE("no-cancel") {
                         resumed = true;
                         co_return;
                     }));
+        }
+
+        // Keep this last: the task is cancelled inside it, so Catch would
+        // never discover a section after it.
+        CATCH_SECTION("next-cancellable") {
+            resumed = true;
+            co_await yield;
+            CATCH_CHECK(!"should not reach here");
         }
     };
     auto task2 = [&]() -> Task<> {
