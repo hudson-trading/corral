@@ -811,6 +811,14 @@ CORRAL_TEST_CASE("seq-pass-void") {
     co_await (noop() | then([] { return noop(); }));
 }
 
+// A Task<> constructed from noop() is ready up front and has no promise
+// behind it, so the sequence must not hand it an executor.
+CORRAL_TEST_CASE("seq-ready-task-first") {
+    co_await (static_cast<Task<>>(noop()) |
+              then([&]() -> Task<> { co_await t.sleep(1ms); }));
+    CATCH_CHECK(t.now() == 1ms);
+}
+
 CORRAL_TEST_CASE("seq-task") {
     auto r = co_await ([]() -> Task<int> {
         co_return 42;

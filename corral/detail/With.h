@@ -442,7 +442,7 @@ class With : private TaskStartedSink<IntermediateResult<FirstFn>>,
         if ((flags_ & Cancelling) && cancelStage<SecondStage>()) {
             onStageDone<SecondStage>().resume();
         } else if (executor) {
-            this->secondStage_.awaiter.await_set_executor(executor);
+            this->secondStage_.awaiter.await_set_executor_maybe(executor);
             beginStage<SecondStage>().resume();
         } else {
             // second stage will get kicked off from await_suspend()

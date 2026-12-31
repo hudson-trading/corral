@@ -56,11 +56,9 @@ class SequenceBase : protected ProxyFrame, private Noncopyable {
     }
 
     void await_set_executor(Executor* e) noexcept {
-        first_.awaiter.await_set_executor(e);
+        first_.awaiter.await_set_executor_maybe(e);
         if (inSecondStage()) {
-            if (!secondStage_.awaiter.await_ready()) {
-                secondStage_.awaiter.await_set_executor(e);
-            }
+            secondStage_.awaiter.await_set_executor_maybe(e);
         } else {
             CORRAL_ASSERT(stage_ == Stage::None);
             switchTo<Stage::FirstStage>(e);

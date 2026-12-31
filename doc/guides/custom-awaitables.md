@@ -32,6 +32,9 @@ a call to `await_suspend()`. If `await_ready()` returns true, then
 to `await_resume()`. It is safe to simply return false from
 `await_ready()` unconditionally.
 
+Corral may call this function multiple times on the same object;
+it is not supposed to have any side effects.
+
 ### `await_suspend()`
 
 ```cpp
@@ -122,6 +125,9 @@ executor can be passed to other awaitables you're wrapping (it's mostly
 needed by `Task`), and its `capture()` method can be used as an escape
 hatch to run a task step synchronously even if you're in the middle of
 another task step.
+
+Corral will only call this on awaiters whose state permits calling
+`await_suspend()` on them (see below for details).
 
 ### `await_introspect()`
 
@@ -229,9 +235,10 @@ We can also check the readiness redundantly, or early-cancel.
     returns true or `CancelPending` otherwise.
   * Can call `await_ready()`, transitioning to `ReadyImmediately` if it
     returns true or staying in `NotReady` otherwise.
-  * Otherwise, call `await_suspend()`. Transition to `Running` before making the
-    call. If it returns true, treat that as equivalent to a resumption of
-    the handle we passed to `await_suspend()`.
+  * Otherwise, call `await_set_executor()`, followed by `await_suspend()`.
+    Transition to `Running` before making the call. If it returns true,
+    treat that as equivalent to a resumption of the handle we passed
+    to `await_suspend()`.
 
 ### `ReadyImmediately`
 The awaiter was ready without a suspension. Since it didn't suspend yet,
@@ -258,10 +265,10 @@ readiness redundantly as well.
 
   * Can call `await_ready()`, transitioning to `ReadyAfterCancel` if it
     returns true or staying in `CancelPending` otherwise.
-  * Otherwise, call `await_suspend()`. Transition to `Cancelling`
-    before making the call. If it returns true, treat that as
-    equivalent to a resumption of the handle we passed to
-    `await_suspend()`.
+  * Otherwise, call `await_set_executor()`, followed by `await_suspend()`.
+    Transition to `Cancelling` before making the call. If it returns true,
+    treat that as equivalent to a resumption of the handle we passed
+    to `await_suspend()`.
 
 ### `Running`
 We have started the operation by calling `await_suspend()`, it hasn't

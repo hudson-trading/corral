@@ -252,6 +252,25 @@ CORRAL_TEST_CASE("allof") {
         CATCH_CHECK(t.now() == 1ms);
     }
 
+    // A Task<> constructed from noop() is ready up front and has no
+    // promise behind it, so the combiner must not hand it an executor.
+    CATCH_SECTION("ready-task-front") {
+        co_await allOf(static_cast<Task<>>(noop()), t.sleep(1ms));
+        CATCH_CHECK(t.now() == 1ms);
+    }
+
+    CATCH_SECTION("ready-task-back") {
+        co_await allOf(t.sleep(1ms), static_cast<Task<>>(noop()));
+        CATCH_CHECK(t.now() == 1ms);
+    }
+
+    CATCH_SECTION("ready-task-value") {
+        auto [a, b] = co_await allOf(static_cast<Task<int>>(just(42)),
+                                     t.sleep(1ms));
+        CATCH_CHECK(a == 42);
+        CATCH_CHECK(t.now() == 1ms);
+    }
+
     CATCH_SECTION("empty") {
         auto r = co_await allOf();
         static_assert(std::tuple_size_v<decltype(r)> == 0);

@@ -90,7 +90,7 @@ class MuxHelper : public ProxyFrame {
     void setExecutor(Executor* ex) noexcept {
         if (state() == State::NotStarted ||
             state() == State::CancellationPending) {
-            awaiter_.await_set_executor(ex);
+            awaiter_.await_set_executor_maybe(ex);
         }
     }
 

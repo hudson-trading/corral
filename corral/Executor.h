@@ -371,6 +371,11 @@ class Executor {
             CORRAL_ENTER_ASYNC_UNIVERSE;
 };
 
+// Executor is stored in PointerBits in some places where it's forward-declared,
+// and alignof(void*) is used there to check alignment. Make sure this
+// expectation holds.
+static_assert(alignof(Executor) >= alignof(void*));
+
 namespace detail {
 class GetExecutor {
     Executor* executor_ = nullptr;

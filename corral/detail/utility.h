@@ -34,6 +34,7 @@
 #include "../config.h"
 #include "../defs.h"
 #include "../detail/platform.h"
+#include "PointerBits.h"
 #include "frames.h"
 
 namespace corral {
@@ -155,6 +156,10 @@ struct AwaiterStateChecker {
     // Note that await_set_executor() is about to be invoked.
     void aboutToSetExecutor() noexcept {}
 
+    // Note that await_set_executor() was skipped because the awaiter
+    // does not need an executor.
+    void setExecutorElided() noexcept {}
+
     // Transform a coroutine handle before passing it to await_suspend().
     Handle aboutToSuspend(Handle h) noexcept { return h; }
 
@@ -274,12 +279,11 @@ struct AwaiterStateChecker : ProxyFrame {
         return val;
     }
     void aboutToSetExecutor() noexcept {
-        CORRAL_ASSERT(
-                state_ == State::NotReady || state_ == State::CancelPending ||
-                state_ == State::ReadyImmediately || state_ == State::Initial ||
-                state_ == State::InitialCxlPend);
+        CORRAL_ASSERT(state_ == State::NotReady ||
+                      state_ == State::CancelPending);
         hasExecutor_ = true;
     }
+    void setExecutorElided() noexcept { hasExecutor_ = true; }
     Handle aboutToSuspend(Handle h) noexcept {
         CORRAL_ASSERT(hasExecutor_);
         switch (state_) {
@@ -663,6 +667,17 @@ template <class T, class Awaiter = AwaiterType<T>> struct SanitizedAwaiter {
         }
     }
 
+    /// Same as above, but can be safely called on immediately-ready awaiters.
+    void await_set_executor_maybe(Executor* ex) noexcept {
+        if constexpr (NeedsExecutor<Awaiter>) {
+            if (!await_ready()) {
+                await_set_executor(ex);
+            }
+        } else {
+            checker_.setExecutorElided();
+        }
+    }
+
     void await_introspect(auto& c) const noexcept {
         awaitIntrospect(awaiter_, c);
     }
@@ -778,17 +793,15 @@ template <class Awaitable> class RunOnCancel {
     explicit RunOnCancel(Awaitable&& awaitable)
       : awaiter_(std::forward<Awaitable>(awaitable)) {}
 
-    void await_set_executor(Executor* ex) noexcept {
-        awaiter_.await_set_executor(ex);
-    }
+    void await_set_executor(Executor* ex) noexcept { executor_.setPtr(ex); }
 
     bool await_ready() const noexcept { return false; }
     bool await_early_cancel() noexcept {
-        cancelPending_ = true;
+        markPendingCancel();
         return false;
     }
     void await_suspend(Handle h) {
-        if (cancelPending_) {
+        if (cancelPending()) {
             this->await_cancel(h);
         }
     }
@@ -803,6 +816,7 @@ template <class Awaitable> class RunOnCancel {
         if (awaiter_.await_ready()) {
             h.resume();
         } else {
+            awaiter_.await_set_executor(executor_.ptr());
             awaiter_.await_suspend(h).resume();
         }
         return false;
@@ -818,8 +832,14 @@ template <class Awaitable> class RunOnCancel {
     }
 
   private:
+    bool cancelPending() const noexcept { return executor_.bits(); }
+    void markPendingCancel() noexcept { executor_.setBits(true); }
+
+  private:
     mutable SanitizedAwaiter<Awaitable> awaiter_;
-    bool cancelPending_ = false;
+    PointerBits<Executor, bool, 1, alignof(void*)> executor_{nullptr, false};
+    // Executor is forward-declared here, so the compiler doesn't know its align
+    // yet, so specify one explicitly. Matching static_assert() in Executor.h.
 };
 
 
