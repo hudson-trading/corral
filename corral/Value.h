@@ -271,15 +271,6 @@ class Value<T>::AwaiterBase
 
     const T& value() const noexcept { return cond_.value_; }
 
-    void rethrowIfFailed() {
-        if (exception_) {
-            detail::rethrow_exception(exception_);
-        }
-    }
-
-  private:
-    virtual bool matches(const T& from, const T& to) = 0;
-
     // Tests the awaiter against a change. If that throws, captures
     // the exception and reports a match, so the exception is rethrown
     // when the waiting task resumes.
@@ -295,6 +286,15 @@ class Value<T>::AwaiterBase
         }
 #endif
     }
+
+    void rethrowIfFailed() {
+        if (exception_) {
+            detail::rethrow_exception(exception_);
+        }
+    }
+
+  private:
+    virtual bool matches(const T& from, const T& to) = 0;
 
   private:
     Value<T>& cond_;
@@ -316,6 +316,14 @@ class Value<T>::UntilMatches : public AwaiterBase {
     }
 
     bool await_ready() const noexcept { return result_.has_value(); }
+    bool await_suspend(Handle h) {
+        // The value may have started matching since we were constructed
+        if (this->tryMatch(this->value(), this->value())) {
+            return false;
+        }
+        AwaiterBase::await_suspend(h);
+        return true;
+    }
     T await_resume() && {
         this->rethrowIfFailed();
         return std::move(*result_);
