@@ -228,6 +228,12 @@ class ThreadDetail {
     Executor* executor_ = nullptr;
     std::atomic<Message*> msgHead_{nullptr};
     std::atomic<bool> suspended_{false};
+
+#if CORRAL_HAS_MULTITHREADING
+    // Set once stop() is about to join the thread; see
+    // ThreadRegistry::beginExit(). Guarded by ThreadRegistry's mutex.
+    bool exiting_ = false;
+#endif
 };
 
 
@@ -323,6 +329,15 @@ class ThreadRegistry {
                 [&thread]() noexcept { instance().doRmThread(thread); });
     }
 
+    /// Must be called before joining `thread`. If a suspension is in progress
+    /// but has not completed yet, lets `thread` out of its suspension point,
+    /// so it can handle the stop request and exit.
+    ///
+    /// Without this, suspension could deadlock: the joining thread would never
+    /// reach its own suspension point, so the suspension would never complete,
+    /// and `thread` would never be resumed.
+    void beginExit(ThreadDetail& thread) noexcept;
+
     /// Parks all threads except the current one (this may include the main
     /// thread, if called from any other thread) in safe suspension points --
     /// not in the middle of handling any messages or reacting to any I/O
@@ -360,6 +375,10 @@ class ThreadRegistry {
         std::lock_guard lk(mtx_);
         return threads_.size();
     }
+    bool allSuspended() noexcept {
+        std::lock_guard lk(mtx_);
+        return state_ == State::Suspended;
+    }
 
   private:
     using Callback = void (*)(void*) noexcept;
@@ -370,7 +389,7 @@ class ThreadRegistry {
 
     void doAddThread(ThreadDetail& thread) noexcept;
     void doRmThread(ThreadDetail& thread) noexcept;
-    void doSuspendThread() noexcept;
+    void doSuspendThread(ThreadDetail& thread) noexcept;
 
     void beginSuspendAll(std::unique_lock<std::mutex>&,
                          Callback continuation,
@@ -378,10 +397,21 @@ class ThreadRegistry {
     void completeSuspendAll(std::unique_lock<std::mutex>&) noexcept;
     void resumeAll() noexcept;
 
-    /// Blocks the calling thread until the next resumeAll().
-    void waitResumed(std::unique_lock<std::mutex>& lk) noexcept {
+    /// Blocks the calling thread until the next resumeAll(), or until it needs
+    /// to exit. The latter is only possible while the suspension is still in
+    /// progress, so nobody relies on the thread being parked yet.
+    void waitResumed(std::unique_lock<std::mutex>& lk,
+                     ThreadDetail& thread) noexcept {
         uint64_t gen = resumeGeneration_;
-        resume_.wait(lk, [&] { return resumeGeneration_ != gen; });
+        resume_.wait(lk, [&] {
+            return resumeGeneration_ != gen ||
+                   (thread.exiting_ && state_ == State::Suspending);
+        });
+        if (resumeGeneration_ == gen) {
+            // Running again, so the suspension must not complete
+            // until doRmThread().
+            ++unsuspended_;
+        }
     }
 
     friend ThreadDetail;
@@ -461,6 +491,7 @@ void ThreadDetail::stop(EventLoopT& eventLoop [[maybe_unused]]) {
         // so it can be stack-allocated.
 
         doPost(&msg);
+        ThreadRegistry::instance().beginExit(*this);
         thread_.join();
     }
 #endif
@@ -477,7 +508,7 @@ inline void ThreadDetail::scheduleSuspend() noexcept {
 
         void execute() noexcept override {
             thread_->suspended_.store(true, std::memory_order_relaxed);
-            ThreadRegistry::instance().doSuspendThread();
+            ThreadRegistry::instance().doSuspendThread(*thread_);
             thread_->suspended_.store(false, std::memory_order_relaxed);
             delete this;
         }
@@ -504,7 +535,7 @@ inline void ThreadRegistry::doAddThread(ThreadDetail& thread) noexcept {
 
     if (suspending()) {
         thread.suspended_.store(true, std::memory_order_relaxed);
-        waitResumed(lk);
+        waitResumed(lk, thread);
         thread.suspended_.store(false, std::memory_order_relaxed);
     }
 }
@@ -517,7 +548,13 @@ inline void ThreadRegistry::doRmThread(ThreadDetail& thread) noexcept {
     }
 }
 
-inline void ThreadRegistry::doSuspendThread() noexcept {
+inline void ThreadRegistry::beginExit(ThreadDetail& thread) noexcept {
+    std::unique_lock lk(mtx_);
+    thread.exiting_ = true;
+    resume_.notify_all();
+}
+
+inline void ThreadRegistry::doSuspendThread(ThreadDetail& thread) noexcept {
     std::unique_lock lk(mtx_);
     if (!suspending()) {
         return; // stale suspension request
@@ -525,7 +562,7 @@ inline void ThreadRegistry::doSuspendThread() noexcept {
     if (state_ == State::Suspending && --unsuspended_ == 0) {
         completeSuspendAll(lk);
     }
-    waitResumed(lk);
+    waitResumed(lk, thread);
 }
 
 /// Tells all known threads to suspend (except the current one); calls
