@@ -207,7 +207,8 @@ bool Shared<Awaitable>::State::ready() const noexcept {
     // bypass the queue and try to call result() before the operation
     // officially completes; it's possible that ready() will become true
     // before the handle passed to suspend() is resumed.
-    return result_.index() != Incomplete ||
+    return result_.index() == Value || result_.index() == Exception ||
+           result_.index() == Cancelled ||
            (parents_.empty() && awaiter_.await_ready());
 }
 
