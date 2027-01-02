@@ -723,6 +723,98 @@ CORRAL_BOOST_ASIO_TEST_CASE("thread-suspend-dtor") {
     };
 }
 
+// A parked Thread can be destroyed by another Thread, which cannot park
+// while it is blocked in join().
+CORRAL_BOOST_ASIO_TEST_CASE("thread-suspend-dtor-parked") {
+    Thread bg;
+    std::optional<Thread> toDestroy(std::in_place);
+    ThreadBarrier barrier;
+    bool suspended = false;
+    std::atomic<bool> checked{false};
+    co_await UNTIL(reg().threadCount() == 3);
+
+    co_await barrier.scope([&]() -> Task<> {
+        bg.post(barrier.get(), [&] {
+            auto _ = reg().suspendAll();
+            suspended = true;
+            // If suspended too early, stay so until the main thread notices
+            while (!checked) {
+                std::this_thread::yield();
+            }
+        });
+
+        // Keep the main thread from parking before it destroys the other one
+        while (!isSuspended(*toDestroy)) {
+            std::this_thread::yield();
+        }
+        toDestroy.reset();
+
+        // The suspension must not complete until the main thread parks
+        CATCH_CHECK(!reg().allSuspended());
+        checked = true;
+        co_return;
+    });
+    CATCH_CHECK(suspended);
+}
+
+// Same as above, but the threads get created during in-progress suspension,
+// so they park before they start running their event loops.
+CORRAL_BOOST_ASIO_TEST_CASE("thread-suspend-ctor-dtor") {
+    Thread bg, parked;
+    ThreadBarrier barrier;
+    bool suspended = false;
+    std::atomic<bool> checked{false};
+    co_await UNTIL(reg().threadCount() == 3);
+
+    co_await barrier.scope([&]() -> Task<> {
+        bg.post(barrier.get(), [&] {
+            auto _ = reg().suspendAll();
+            suspended = true;
+            // If suspended too early, stay so until the main thread notices
+            while (!checked) {
+                std::this_thread::yield();
+            }
+        });
+        while (!isSuspended(parked)) {
+            std::this_thread::yield();
+        }
+
+        {
+            Thread th;
+            while (!isSuspended(th)) {
+                std::this_thread::yield();
+            }
+        }
+        CATCH_CHECK(!reg().allSuspended());
+
+        {
+            Thread th; // may get destroyed before it parks
+        }
+        CATCH_CHECK(!reg().allSuspended());
+        checked = true;
+        co_return;
+    });
+    CATCH_CHECK(suspended);
+}
+
+// Once the suspension has completed, a Thread being destroyed
+// stays parked until resumed.
+CORRAL_BOOST_ASIO_TEST_CASE("thread-suspend-dtor-after-suspended") {
+    std::optional<Thread> toDestroy(std::in_place);
+    co_await UNTIL(reg().threadCount() == 2);
+
+    std::atomic<bool> destroying{false};
+    std::jthread destroyer; // joins after the threads are resumed
+    auto _ = reg().suspendAll();
+    destroyer = std::jthread([&] {
+        destroying = true;
+        toDestroy.reset();
+    });
+    co_await UNTIL(destroying);
+    co_await sleep(50ms);
+    CATCH_CHECK(reg().threadCount() == 2);
+}
+
 
 //
 // CPUThreadPool

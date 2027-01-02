@@ -156,6 +156,11 @@ Gives the caller a consistent view of the whole program; intended for
 debugging aids such as [`dumpTaskTree()`](lowlevel.md#dumptasktree).
 Costly. Nested or concurrent suspensions are not supported.
 
+Once the suspension has completed, parked threads cannot exit until the guard
+is destroyed. To avoid a deadlock, do not destroy other `Thread`s, or block
+waiting for another thread to do so, while holding the guard. The same applies
+to the thread which called `asyncSuspendAll()` until that call completes.
+
 
 ## `Thread<EventLoopT>` {#thread}
 
